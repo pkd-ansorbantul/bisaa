@@ -486,7 +486,8 @@
 
   <script type="module">
     // ============================================================
-    //   peserta.html v28.4.0 — INSTANT LOAD + AUTO UPDATE
+    //   peserta.html v28.5.0 — INSTANT LOAD + AUTO UPDATE
+    //   FIX: dropdown Angkatan PKD selalu terisi untuk publik
     // ============================================================
 
     import {
@@ -678,10 +679,71 @@
     }
 
     // ============================================================
+    //   ANGKTAN PKD HELPERS
+    //   🔧 FIX: normalisasi & refresh dropdown tanpa rebuild form
+    // ============================================================
+    function normalizeAngkatanList(raw) {
+      let list = Array.isArray(raw) ? raw : (raw?.data || []);
+      return list
+        .filter(a => a && (a.nama || a.id))
+        .map(a => ({
+          id: a.id ?? null,
+          nama: String(a.nama ?? '').trim(),
+          tahun: a.tahun ?? null,
+          aktif: a.aktif ?? 1,
+        }))
+        .filter(a => a.nama !== '')
+        .sort((x, y) => x.nama.localeCompare(y.nama, 'id'));
+    }
+
+    /**
+     * 🔧 FIX: Re-render <select name="lokasi_pkd"> tanpa rebuild seluruh form.
+     * Dipanggil setiap kali angkatanPKDList berubah (cache network update).
+     * Menjaga nilai yang sudah dipilih user & auto-save state.
+     */
+    function refreshAngkatanDropdown() {
+      const select = document.getElementById('input_lokasi_pkd');
+      if (!select) return;
+
+      // Jika field dikelola backend (ada di formStructure), jangan disentuh
+      const hasAngkatanField = formStructure.some(f => f.id === 'lokasi_pkd');
+      if (hasAngkatanField) return;
+
+      // Simpan nilai saat ini dari DOM & state
+      const currentValue = select.value;
+
+      const placeholder = '<option value="">-- Pilih Angkatan --</option>';
+
+      let optionsHtml;
+      if (!Array.isArray(angkatanPKDList) || angkatanPKDList.length === 0) {
+        optionsHtml = '<option value="" disabled>Belum ada angkatan aktif — hubungi admin</option>';
+      } else {
+        optionsHtml = angkatanPKDList.map(a => {
+          const nama = escapeHtml(a.nama || '');
+          const tahun = a.tahun ? ` (${escapeHtml(String(a.tahun))})` : '';
+          const selected = (currentValue === a.nama) ? ' selected' : '';
+          return `<option value="${nama}"${selected}>${nama}${tahun}</option>`;
+        }).join('');
+      }
+
+      select.innerHTML = placeholder + optionsHtml;
+
+      // Restore value jika masih ada di list baru
+      if (currentValue && angkatanPKDList.some(a => a.nama === currentValue)) {
+        select.value = currentValue;
+      } else {
+        select.value = '';
+      }
+
+      // Sinkronkan state auto-save
+      savePesertaFormState();
+    }
+
+    // ============================================================
     //   BUILD FORM
     // ============================================================
     function buildForm(container) {
-      if (!Array.isArray(formStructure)) {
+      if (!Array.isArray(formStructure) || formStructure.length === 0) {
         formStructure = getDefaultFormFields();
       }
 
@@ -800,9 +862,21 @@
         }
       });
 
-      // Angkatan PKD field
+      // 🔧 FIX: Angkatan PKD field dengan fallback UI saat list kosong
       const hasAngkatanField = formStructure.some(f => f.id === 'lokasi_pkd');
       if (!hasAngkatanField) {
+        const optionsHtml = angkatanPKDList.length
+          ? angkatanPKDList.map(a => {
+              const nama = escapeHtml(a.nama || '');
+              const tahun = a.tahun ? ` (${escapeHtml(String(a.tahun))})` : '';
+              return `<option value="${nama}">${nama}${tahun}</option>`;
+            }).join('')
+          : '<option value="" disabled>Belum ada angkatan aktif — hubungi admin</option>';
+
+        const emptyWarning = angkatanPKDList.length === 0
+          ? '<span class="text-danger d-block mt-1"><i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>Daftar angkatan belum termuat. Coba muat ulang halaman.</span>'
+          : '';
+
         html += `
           <div class="mb-3">
             <label class="form-label fw-bold" for="input_lokasi_pkd">
@@ -810,13 +884,12 @@
             </label>
             <select class="form-select" name="lokasi_pkd" id="input_lokasi_pkd" required>
               <option value="">-- Pilih Angkatan --</option>
-              ${angkatanPKDList.map(a =>
-                `<option value="${escapeHtml(a.nama)}">${escapeHtml(a.nama)}${a.tahun ? ` (${a.tahun})` : ''}</option>`
-              ).join('')}
+              ${optionsHtml}
             </select>
             <div class="form-text small text-muted">
               <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
               Angkatan PKD menentukan lokasi & periode pelatihan Anda.
+              ${emptyWarning}
             </div>
           </div>
         `;
@@ -1249,13 +1322,8 @@
           }
         });
 
-        if (hasAngkatanField) {
-          const angkatanVal = formData.get('lokasi_pkd');
-          if (angkatanVal) data.lokasi_pkd = String(angkatanVal).trim();
-        } else {
-          const angkatanVal = formData.get('lokasi_pkd');
-          if (angkatanVal) data.lokasi_pkd = String(angkatanVal).trim();
-        }
+        const angkatanVal = formData.get('lokasi_pkd');
+        if (angkatanVal) data.lokasi_pkd = String(angkatanVal).trim();
 
         if (data.utusan === 'Lainnya') {
           const luarValue = formData.get('utusan_luar');
@@ -1410,6 +1478,37 @@
     }
 
     // ============================================================
+    //   TRY BUILD FORM (setelah kedua cache ready)
+    //   🔧 FIX: tidak early-return jika form sudah dibangun —
+    //   cukup refresh dropdown angkatan agar data baru masuk.
+    // ============================================================
+    let formBuilt = false;
+    let formBuildScheduled = false;
+
+    function tryBuildForm() {
+      if (!formStructure.length) return;
+
+      const container = document.getElementById('pesertaFormContainer');
+      if (!container) return;
+
+      if (!formBuilt) {
+        formBuilt = true;
+        buildForm(container);
+        return;
+      }
+
+      // Form sudah dibangun → cukup refresh dropdown angkatan.
+      // Gunakan microtask untuk menghindari rebuild di tengah render.
+      if (!formBuildScheduled) {
+        formBuildScheduled = true;
+        queueMicrotask(() => {
+          formBuildScheduled = false;
+          refreshAngkatanDropdown();
+        });
+      }
+    }
+
+    // ============================================================
     //   BOOT — INSTANT LOAD + AUTO UPDATE
     // ============================================================
     (async function boot() {
@@ -1434,7 +1533,6 @@
             try { raw = JSON.parse(raw); } catch (e) { raw = null; }
           }
           formStructure = normalizeFormStructure(raw);
-          // Build form hanya jika angkatan juga ready
           tryBuildForm();
         },
         onError: (err) => {
@@ -1442,29 +1540,35 @@
           if (!formStructure.length) {
             formStructure = getDefaultFormFields();
           }
+          tryBuildForm();
         },
       });
 
       // ⚡ CACHE 2: Angkatan PKD List
+      // 🔧 FIX: params { aktif: 1 } untuk publik; normalisasi data;
+      //          panggil refreshAngkatanDropdown() di onChange/onError.
       angkatanCacheInstance = createPublicCache({
         cacheKey: 'peserta_angkatan_pkd_v1',
         action: 'getAngkatanPKDList',
-        params: {},
+        params: { aktif: 1 },
         ttlMs: 5 * 60 * 1000,
         verbose: false,
         render: (data, meta) => {
-          const list = Array.isArray(data) ? data : (data?.data || []);
-          angkatanPKDList = list;
+          angkatanPKDList = normalizeAngkatanList(data);
           tryBuildForm();
         },
         onChange: (data, meta) => {
           if (meta.source === 'network' && meta.changed) {
             setCacheIndicator('updated', '✓ Diperbarui');
           }
+          // Pastikan dropdown ikut update walau render tidak dipanggil ulang
+          angkatanPKDList = normalizeAngkatanList(data);
+          refreshAngkatanDropdown();
         },
         onError: (err) => {
           console.warn('[Peserta] Angkatan error:', err.message);
           angkatanPKDList = [];
+          refreshAngkatanDropdown();
         },
       });
 
@@ -1485,21 +1589,6 @@
 
       console.log('[Peserta] ✅ Boot complete');
     })();
-
-    // ============================================================
-    //   TRY BUILD FORM (setelah kedua cache ready)
-    // ============================================================
-    let formBuilt = false;
-    function tryBuildForm() {
-      if (formBuilt) return;
-      if (!formStructure.length) return;
-
-      const container = document.getElementById('pesertaFormContainer');
-      if (!container) return;
-
-      formBuilt = true;
-      buildForm(container);
-    }
 
     // ============================================================
     //   CLEANUP
@@ -1531,6 +1620,7 @@
       getAngkatanList: () => angkatanPKDList,
       getFormCacheStats: () => formCacheInstance?.getStats() || null,
       getAngkatanCacheStats: () => angkatanCacheInstance?.getStats() || null,
+      refreshAngkatanDropdown: () => refreshAngkatanDropdown(),
       forceRefresh: async () => {
         await Promise.allSettled([
           formCacheInstance?.forceRefresh(),
@@ -1540,7 +1630,7 @@
     };
 
     console.log(
-      '%c peserta.html v28.4.0 — Instant Load + Auto-Update ',
+      '%c peserta.html v28.5.0 — Instant Load + Auto-Update + Fix Dropdown ',
       'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
     );
   </script>
