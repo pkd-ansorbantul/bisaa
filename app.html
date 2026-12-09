@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.5, user-scalable=yes">
   <meta name="theme-color" content="#2563eb">
-  <meta name="description" content="Admin Panel PKD GP Ansor Kabupaten Bantul — Kelola peserta, absensi, skrining, sertifikat, dan RTL.">
+  <meta name="description" content="Admin Panel PKD GP Ansor Kabupaten Bantul — Kelola peserta, absensi, skrining, sertifikat, RTL, dan Laporan LPJ.">
   <meta name="robots" content="noindex, nofollow">
   <meta http-equiv="X-Content-Type-Options" content="nosniff">
   <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -20,6 +20,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
   <link rel="dns-prefetch" href="https://script.google.com">
   <link rel="dns-prefetch" href="https://drive.google.com">
 
@@ -34,21 +35,12 @@
   <link rel="stylesheet" href="/bisaa/assets/theme.css">
 
   <!-- ============================================================
-       LIBRARIES (deferred) — v28.1.0 FULL STACK
+       LIBRARIES (deferred) — v28.4.0
        ============================================================ -->
-  <!-- Bootstrap JS -->
   <script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-
-  <!-- Signature Pad (untuk absen & TTD) -->
   <script defer src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
-
-  <!-- QR Generator (untuk ID Card & QR Sesi) -->
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-
-  <!-- HTML2Canvas (untuk download ID Card & Screenshot) -->
   <script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-
-  <!-- ⭐ NEW: HTML5-QRCode (untuk scan QR di Dashboard) -->
   <script defer src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 
   <!-- EARLY THEME APPLY (anti-FOUC) -->
@@ -276,7 +268,7 @@
       }
     }
 
-    /* ⭐ Filter Angkatan PKD section */
+    /* Filter Angkatan PKD section */
     #moreMenuModal .pkd-filter-section {
       background: #f8fafc;
       border-radius: 12px;
@@ -332,7 +324,7 @@
       font-size: 0.68rem;
     }
 
-    /* ⭐ Scanner Modal Styling (Fix) */
+    /* Scanner Modal Styling */
     #scanQrModal .modal-body {
       background: #0f172a;
       color: #fff;
@@ -441,7 +433,6 @@
   <!-- ================= SPA SHELL ================= -->
   <div class="admin-wrapper" id="appShell">
 
-    <!-- Backdrop untuk mobile drawer -->
     <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
 
     <div id="sidebar-container" aria-label="Navigasi utama"></div>
@@ -454,7 +445,6 @@
       tabindex="-1"
       aria-label="Konten halaman"
     >
-      <!-- Mobile topbar dengan hamburger -->
       <div class="mobile-topbar" id="mobileTopbar">
         <button
           type="button"
@@ -532,14 +522,13 @@
         </div>
         <div class="modal-body p-4">
 
-          <!-- ⭐ FILTER PER ANGKATAN PKD -->
+          <!-- FILTER PER ANGKATAN PKD -->
           <div class="pkd-filter-section mb-3">
             <h6>
               <i class="bi bi-mortarboard-fill text-primary" aria-hidden="true"></i>
               Filter per Angkatan PKD
             </h6>
             <div id="modalAngkatanPKDList" class="row g-2">
-              <!-- Diisi dinamis oleh JS -->
               <div class="col-12 text-muted small text-center py-2">
                 <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
                 Memuat angkatan…
@@ -549,7 +538,7 @@
 
           <hr class="my-3">
 
-          <!-- ============ MENU UTAMA (18 items) ============ -->
+          <!-- ============ MENU UTAMA (19 items) ============ -->
           <div class="row g-2">
             <div class="col-6">
               <a href="#/admin/dashboard" class="btn btn-outline-primary w-100" data-route="#/admin/dashboard">
@@ -654,6 +643,12 @@
               </a>
             </div>
             <div class="col-6">
+              <a href="#/admin/laporan-lpj" class="btn btn-outline-primary w-100" data-route="#/admin/laporan-lpj">
+                <i class="bi bi-file-earmark-richtext" aria-hidden="true"></i>
+                <span>Laporan LPJ</span>
+              </a>
+            </div>
+            <div class="col-12">
               <a href="#/admin/pengaturan" class="btn btn-outline-primary w-100" data-route="#/admin/pengaturan">
                 <i class="bi bi-gear" aria-hidden="true"></i>
                 <span>Pengaturan</span>
@@ -739,6 +734,10 @@
             <div class="shortcut-row">
               <span class="shortcut-label"><i class="bi bi-file-earmark-text"></i>RTL &amp; Tugas</span>
               <span class="shortcut-keys"><kbd>Alt</kbd><kbd>R</kbd></span>
+            </div>
+            <div class="shortcut-row">
+              <span class="shortcut-label"><i class="bi bi-file-earmark-richtext"></i>Laporan LPJ</span>
+              <span class="shortcut-keys"><kbd>Alt</kbd><kbd>J</kbd></span>
             </div>
             <div class="shortcut-row">
               <span class="shortcut-label"><i class="bi bi-pencil-square"></i>Tanda Tangan</span>
@@ -860,7 +859,7 @@
       <button
         type="button"
         class="btn-close"
-        onclick="document.getElementById('globalErrorBanner').style.display='none'"
+        id="closeErrorBannerBtn"
         aria-label="Tutup"
       ></button>
     </div>
@@ -869,9 +868,87 @@
   <!-- ==================== ENTRY POINT SPA ==================== -->
   <script type="module" src="/bisaa/js/app.js"></script>
 
-  <!-- ==================== INLINE FALLBACK v28.1.0 ==================== -->
+  <!-- ==================== SHELL CONTROLLER v28.4.0 ==================== -->
   <script type="module">
     'use strict';
+
+    // ============================================================
+    //   CONFIG — v28.4.0
+    // ============================================================
+    const FALLBACK_TIMEOUT_MS = 90000;   // 90 detik (naik dari 20s)
+    const ERROR_BANNER_TIMEOUT_MS = 8000;
+
+    // Daftar domain CDN yang error-nya TIDAK boleh munculkan banner
+    // (library gagal load → fallback ditangani modul masing-masing)
+    const IGNORED_ERROR_DOMAINS = [
+      'cdn.jsdelivr.net',
+      'unpkg.com',
+      'cdnjs.cloudflare.com',
+      'fonts.googleapis.com',
+      'fonts.gstatic.com',
+      'googletagmanager.com',
+      'google-analytics.com',
+    ];
+
+    // Pattern pesan yang dianggap "network blip" — abaikan
+    const IGNORED_ERROR_PATTERNS = [
+      'Failed to fetch',
+      'Load failed',
+      'NetworkError',
+      'Network request failed',
+      'timeout',
+      'timed out',
+      'ERR_NETWORK',
+      'ERR_INTERNET_DISCONNECTED',
+      'AbortError',
+      'The operation was aborted',
+      'The user aborted a request',
+    ];
+
+    // ============================================================
+    //   HELPERS
+    // ============================================================
+    function escapeHtmlLocal(str) {
+      if (str == null) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function navigateToHash(hash) {
+      if (!hash) return;
+      window.dispatchEvent(new CustomEvent('router:navigate', {
+        detail: { hash },
+      }));
+      setTimeout(() => {
+        if (window.location.hash !== hash) {
+          try {
+            window.location.hash = hash;
+          } catch (_) { /* silent */ }
+        }
+      }, 60);
+    }
+
+    function isIgnoredError(source, message) {
+      const src = String(source || '');
+      const msg = String(message || '');
+      if (IGNORED_ERROR_DOMAINS.some(d => src.indexOf(d) !== -1)) return true;
+      if (IGNORED_ERROR_PATTERNS.some(p => msg.indexOf(p) !== -1)) return true;
+      return false;
+    }
+
+    function setPreloadProgress(done, total, label) {
+      const el = document.querySelector('#initialLoader .preload-progress');
+      if (!el) return;
+      if (total > 0) {
+        el.textContent = `${done}/${total} — ${label || 'memuat data…'}`;
+      } else if (label) {
+        el.textContent = label;
+      }
+    }
 
     // ============================================================
     //   FALLBACK MOUNT: SHORTCUTS MODAL
@@ -881,7 +958,6 @@
         const mod = await import('/bisaa/js/components/shortcuts-modal.js');
         if (mod && typeof mod.mount === 'function') {
           mod.mount();
-          console.log('[app.html] ✅ Shortcuts Modal mounted via fallback');
         }
       } catch (e) {
         console.warn('[app.html] Gagal mount shortcuts-modal:', e);
@@ -889,7 +965,7 @@
     })();
 
     // ============================================================
-    //   SKIP LINK
+    //   SKIP LINK & ERROR BANNER CLOSE
     // ============================================================
     document.getElementById('skipToContent')?.addEventListener('click', function (e) {
       e.preventDefault();
@@ -899,34 +975,61 @@
       main.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
 
-    // ============================================================
-    //   FALLBACK TIMER 20s
-    // ============================================================
-    const fallbackTimer = setTimeout(function () {
-      if (window.__pkdAppLoaded) return;
-      const loader = document.getElementById('initialLoader');
-      if (!loader || loader.classList.contains('hidden')) return;
+    document.getElementById('closeErrorBannerBtn')?.addEventListener('click', function () {
+      const banner = document.getElementById('globalErrorBanner');
+      if (banner) banner.style.display = 'none';
+    });
 
-      loader.innerHTML = ''
-        + '<div style="text-align:center;max-width:400px;padding:24px;font-family:Inter,system-ui,sans-serif;">'
-        +   '<i class="bi bi-exclamation-triangle-fill" style="font-size:3rem;color:#f59e0b;"></i>'
-        +   '<h4 style="margin-top:16px;color:#0f172a;font-weight:700;">Gagal Memuat Aplikasi</h4>'
-        +   '<p style="color:#64748b;margin-top:8px;font-size:0.9rem;">'
-        +     'Aplikasi tidak dapat dimuat. Periksa koneksi internet &amp; coba muat ulang.'
-        +   '</p>'
-        +   '<button onclick="location.reload()" '
-        +     'style="margin-top:16px;background:#2563eb;color:white;border:none;padding:10px 24px;border-radius:50px;font-weight:600;cursor:pointer;font-family:inherit;">'
-        +     '<i class="bi bi-arrow-clockwise"></i> Muat Ulang'
-        +   '</button>'
-        + '</div>';
-    }, 20000);
+    // ============================================================
+    //   FALLBACK TIMER — v28.4.0 (90s + reset pada progress)
+    // ============================================================
+    let fallbackTimer = null;
+
+    function resetFallbackTimer() {
+      if (window.__pkdAppLoaded) return;
+      clearTimeout(fallbackTimer);
+      fallbackTimer = setTimeout(function () {
+        if (window.__pkdAppLoaded) return;
+        const loader = document.getElementById('initialLoader');
+        if (!loader || loader.classList.contains('hidden')) return;
+
+        loader.innerHTML = ''
+          + '<div style="text-align:center;max-width:420px;padding:24px;font-family:Inter,system-ui,sans-serif;">'
+          +   '<i class="bi bi-wifi-off" style="font-size:3rem;color:#f59e0b;"></i>'
+          +   '<h4 style="margin-top:16px;color:#0f172a;font-weight:700;">Koneksi Lambat</h4>'
+          +   '<p style="color:#64748b;margin-top:8px;font-size:0.9rem;line-height:1.5;">'
+          +     'Aplikasi membutuhkan waktu lebih lama untuk memuat data.<br>'
+          +     'Periksa koneksi internet Anda, lalu coba lagi.'
+          +   '</p>'
+          +   '<button type="button" id="fallbackReloadBtn" '
+          +     'style="margin-top:16px;background:#2563eb;color:white;border:none;padding:10px 24px;border-radius:50px;font-weight:600;cursor:pointer;font-family:inherit;font-size:0.9rem;">'
+          +     '<i class="bi bi-arrow-clockwise"></i> Muat Ulang'
+          +   '</button>'
+          + '</div>';
+
+        document.getElementById('fallbackReloadBtn')?.addEventListener('click', () => location.reload());
+      }, FALLBACK_TIMEOUT_MS);
+    }
+
+    resetFallbackTimer();
+
+    // Reset timer setiap ada progress preload
+    window.addEventListener('pkd:preload-progress', function (e) {
+      const d = e.detail || {};
+      setPreloadProgress(d.done || 0, d.total || 0, d.label || '');
+      resetFallbackTimer();
+    });
+
+    window.addEventListener('pkd:preload-done', function () {
+      clearTimeout(fallbackTimer);
+    });
 
     window.addEventListener('pkd:app-loaded', () => {
       clearTimeout(fallbackTimer);
     }, { once: true });
 
     // ============================================================
-    //   GLOBAL ERROR HANDLER
+    //   GLOBAL ERROR HANDLER — v28.4.0 (filter noise)
     // ============================================================
     let errorBannerTimer = null;
 
@@ -939,279 +1042,37 @@
       clearTimeout(errorBannerTimer);
       errorBannerTimer = setTimeout(function () {
         banner.style.display = 'none';
-      }, 8000);
+      }, ERROR_BANNER_TIMEOUT_MS);
     }
 
     window.addEventListener('error', function (e) {
       if (!e.filename) return;
       if (e.filename.indexOf('chrome-extension') !== -1) return;
       if (e.filename.indexOf('moz-extension') !== -1) return;
+
+      // ⚡ Filter: error dari CDN eksternal → log saja, jangan banner
+      if (isIgnoredError(e.filename, e.message)) {
+        console.warn('[CDN/Network Error — ignored]', e.message);
+        return;
+      }
+
       console.error('[Global Error]', e.message, e.filename, e.lineno);
       showErrorBanner(e.message);
     });
 
     window.addEventListener('unhandledrejection', function (e) {
       const reason = e && e.reason;
-      const msg = (reason && reason.message) || String(reason || '');
-      console.error('[Unhandled Promise]', reason);
+      const msg = String((reason && reason.message) || reason || '');
 
-      if (msg.includes('Failed to fetch dynamically')) return;
-      if (msg.includes('AbortError')) return;
-      if (msg.includes('Request timeout')) return;
-
-      showErrorBanner(msg);
-    });
-
-    // ============================================================
-    //   TITLE UPDATE ON ROUTE CHANGE
-    // ============================================================
-    window.addEventListener('routeChanged', function (e) {
-      const detail = e && e.detail;
-      if (!detail || !detail.path) return;
-      const path = detail.path.replace('#/admin/', '').replace(/\//g, ' ');
-      const title = path.split(' ').map(w =>
-        w.charAt(0).toUpperCase() + w.slice(1)
-      ).join(' ');
-
-      document.title = (title || 'Admin') + ' · PKD GP Ansor Bantul';
-
-      const topbarTitle = document.getElementById('mobileTopbarTitle');
-      if (topbarTitle) {
-        topbarTitle.textContent = title || 'PKD GP Ansor';
-      }
-    });
-
-    // ============================================================
-    //   GLOBAL KEYBOARD: Ctrl+Shift+D → dark mode fallback
-    // ============================================================
-    document.addEventListener('keydown', function (e) {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && String(e.key).toLowerCase() === 'd') {
-        if (window.__themeToggleMounted) return;
-        e.preventDefault();
-        window.dispatchEvent(new CustomEvent('theme:toggle'));
-      }
-    });
-
-    // ============================================================
-    //   POLL APP LOADED FLAG
-    // ============================================================
-    (function pollAppLoaded() {
-      let attempts = 0;
-      const maxAttempts = 40;
-      const interval = setInterval(() => {
-        attempts++;
-        if (window.__pkdAppLoaded) {
-          clearTimeout(fallbackTimer);
-          clearInterval(interval);
-          return;
-        }
-        if (attempts >= maxAttempts) clearInterval(interval);
-      }, 500);
-    })();
-
-    // ============================================================
-    //   DEBUG: More menu modal fallback wiring
-    // ============================================================
-    (function ensureMoreMenuModalWorks() {
-      setTimeout(() => {
-        const btn = document.getElementById('moreMenuBtn');
-        const modal = document.getElementById('moreMenuModal');
-
-        if (!btn || !modal) {
-          console.warn('[app.html] #moreMenuBtn atau #moreMenuModal tidak ditemukan');
-          return;
-        }
-
-        if (typeof bootstrap === 'undefined' || !bootstrap.Modal) {
-          console.warn('[app.html] Bootstrap Modal tidak tersedia');
-          return;
-        }
-
-        const hasToggle = btn.getAttribute('data-bs-toggle') === 'modal';
-        if (hasToggle) {
-          console.log('[app.html] ✅ More menu modal: Bootstrap native handle aktif');
-        } else {
-          console.log('[app.html] ⚠️ Fallback bind manual for more menu');
-          btn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const inst = bootstrap.Modal.getOrCreateInstance(modal);
-            inst.show();
-          });
-        }
-      }, 800);
-    })();
-
-    // ============================================================
-    //   LOAD ANGKATAN PKD KE MODAL LAINNYA
-    // ============================================================
-    async function loadAngkatanPKDToModal() {
-      const container = document.getElementById('modalAngkatanPKDList');
-      if (!container) return;
-
-      container.innerHTML = `
-        <div class="col-12 text-muted small text-center py-2">
-          <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-          Memuat angkatan…
-        </div>`;
-
-      try {
-        const { getAngkatanPKDWithCount } = await import('/bisaa/js/core/api.js');
-        const res = await getAngkatanPKDWithCount();
-        const list = (res && res.success && Array.isArray(res.data))
-          ? res.data
-          : (Array.isArray(res) ? res : []);
-
-        if (list.length === 0) {
-          container.innerHTML = `
-            <div class="col-12 text-muted small text-center py-2">
-              <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
-              Belum ada Angkatan PKD
-            </div>`;
-          return;
-        }
-
-        let currentFilter = '';
-        try { currentFilter = sessionStorage.getItem('pkd_filter_lokasi') || ''; }
-        catch (e) { /* silent */ }
-
-        let html = '';
-
-        const isAllActive = currentFilter === '';
-        html += `
-          <div class="col-12">
-            <button type="button"
-                    class="btn ${isAllActive ? 'btn-primary' : 'btn-outline-primary'} pkd-filter-btn"
-                    data-pkd-filter="">
-              <i class="bi bi-collection" aria-hidden="true"></i>
-              <span class="pkd-name">Semua Angkatan</span>
-              ${isAllActive ? '<i class="bi bi-check-circle-fill" aria-hidden="true"></i>' : ''}
-            </button>
-          </div>`;
-
-        list.forEach(function (angkatan) {
-          const total = parseInt(angkatan.totalPeserta) || 0;
-          const pending = parseInt(angkatan.totalPending) || 0;
-          const badgeClass = pending > 0 ? 'bg-warning text-dark' : 'bg-info text-dark';
-          const isActive = currentFilter === angkatan.nama;
-          const tahunText = angkatan.tahun ? ` (${angkatan.tahun})` : '';
-
-          html += `
-            <div class="col-6">
-              <button type="button"
-                      class="btn ${isActive ? 'btn-primary' : 'btn-outline-info'} pkd-filter-btn"
-                      data-pkd-filter="${escapeHtmlLocal(angkatan.nama)}"
-                      title="${escapeHtmlLocal(angkatan.nama)}${tahunText} — ${total} peserta">
-                <i class="bi bi-mortarboard-fill" aria-hidden="true"></i>
-                <span class="pkd-name">${escapeHtmlLocal(angkatan.nama)}</span>
-                <span class="badge ${badgeClass}">${total}</span>
-              </button>
-            </div>`;
-        });
-
-        container.innerHTML = html;
-
-        container.querySelectorAll('[data-pkd-filter]').forEach(function (btn) {
-          btn.addEventListener('click', function () {
-            const filter = btn.dataset.pkdFilter || '';
-
-            try {
-              if (filter) {
-                sessionStorage.setItem('pkd_filter_lokasi', filter);
-              } else {
-                sessionStorage.removeItem('pkd_filter_lokasi');
-              }
-            } catch (e) { /* silent */ }
-
-            console.log('[app.html] 🎯 Filter Angkatan PKD:', filter || '(semua)');
-
-            container.querySelectorAll('[data-pkd-filter]').forEach(b => {
-              const isThis = b === btn;
-              b.classList.toggle('btn-primary', isThis);
-              b.classList.toggle('btn-outline-primary', isThis && !b.dataset.pkdFilter);
-              b.classList.toggle('btn-outline-info', !isThis && b.dataset.pkdFilter);
-              const oldIcon = b.querySelector('.bi-check-circle-fill');
-              if (oldIcon) oldIcon.remove();
-            });
-
-            const modalEl = document.getElementById('moreMenuModal');
-            if (modalEl && typeof bootstrap !== 'undefined') {
-              const inst = bootstrap.Modal.getInstance(modalEl);
-              if (inst) inst.hide();
-            }
-
-            setTimeout(function () {
-              window.dispatchEvent(new CustomEvent('router:navigate', {
-                detail: { hash: '#/admin/peserta' },
-              }));
-            }, 250);
-          });
-        });
-
-      } catch (e) {
-        console.warn('[app.html] loadAngkatanPKDToModal:', e);
-        container.innerHTML = `
-          <div class="col-12 text-danger small text-center py-2">
-            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
-            Gagal memuat.
-            <a href="#" id="retryAngkatanModalBtn" class="text-decoration-underline">Coba lagi</a>
-          </div>`;
-        document.getElementById('retryAngkatanModalBtn')?.addEventListener('click', function (ev) {
-          ev.preventDefault();
-          loadAngkatanPKDToModal();
-        });
-      }
-    }
-
-    function escapeHtmlLocal(str) {
-      if (str == null) return '';
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
-    }
-
-    document.getElementById('moreMenuModal')?.addEventListener('show.bs.modal', function () {
-      loadAngkatanPKDToModal();
-    });
-
-    window.addEventListener('pkd:lokasi-updated', function () {
-      const modalEl = document.getElementById('moreMenuModal');
-      if (modalEl && modalEl.classList.contains('show')) {
-        loadAngkatanPKDToModal();
-      }
-    });
-
-    // ============================================================
-    //   MOBILE LOGOUT (di modal)
-    // ============================================================
-    document.getElementById('mobileLogoutBtn')?.addEventListener('click', function () {
-      if (!confirm('Yakin ingin logout dari sistem?')) return;
-
-      const modalEl = document.getElementById('moreMenuModal');
-      if (modalEl && typeof bootstrap !== 'undefined') {
-        const inst = bootstrap.Modal.getInstance(modalEl);
-        if (inst) inst.hide();
+      // ⚡ Filter: network blip → log saja, jangan banner
+      if (isIgnoredError('', msg)) {
+        console.warn('[Network Promise — ignored]', msg);
+        return;
       }
 
-      setTimeout(() => {
-        import('/bisaa/js/core/api.js')
-          .then(mod => {
-            if (mod && typeof mod.logout === 'function') mod.logout();
-            else window.location.href = '/bisaa/index.html';
-          })
-          .catch(() => {
-            window.location.href = '/bisaa/index.html';
-          });
-      }, 200);
+      console.error('[Unhandled Rejection]', reason);
+      showErrorBanner(msg || 'Terjadi kesalahan pada aplikasi');
     });
-
-    console.log(
-      '%c app.html inline v28.1.0 — Connection + QR Scanner Edition ',
-      'background:#8b5cf6;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;'
-    );
   </script>
-
 </body>
 </html>

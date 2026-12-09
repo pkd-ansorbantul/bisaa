@@ -4,10 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.5, user-scalable=yes">
   <meta name="theme-color" content="#2563eb">
-  <meta name="description" content="Form Pendaftaran Peserta PKD GP Ansor Kabupaten Bantul">
-  <meta http-equiv="X-Content-Type-Options" content="nosniff">
-  <meta name="referrer" content="strict-origin-when-cross-origin">
-  <title>Form Data Peserta · PKD GP Ansor Bantul</title>
+  <meta name="description" content="Form Pendaftaran Peserta PKD GP Ansor Kabupaten Bantul.">
+  <title>Form Pendaftaran Peserta — PKD GP Ansor Bantul</title>
 
   <link rel="icon" type="image/webp" href="/bisaa/LOGOANSOR.webp">
   <link rel="apple-touch-icon" href="/bisaa/LOGOANSOR.webp">
@@ -15,42 +13,20 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet">
+
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 
-  <script defer src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-
   <style>
-    * { font-family: 'Inter', system-ui, sans-serif; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
+      font-family: 'Inter', system-ui, sans-serif;
       background: #f8fafc;
       color: #0f172a;
+      line-height: 1.6;
       min-height: 100vh;
       display: flex;
       flex-direction: column;
-    }
-
-    /* ============ SKIP LINK ============ */
-    .skip-link {
-      position: absolute;
-      top: -40px;
-      left: 0;
-      background: #2563eb;
-      color: #fff;
-      padding: 8px 16px;
-      text-decoration: none;
-      z-index: 10000;
-      border-radius: 0 0 8px 0;
-      font-weight: 600;
-      transition: top 0.2s ease;
-    }
-    .skip-link:focus {
-      top: 0;
-      outline: 2px solid #fff;
-      outline-offset: 2px;
-      color: #fff;
     }
 
     /* ============ HEADER ============ */
@@ -61,72 +37,45 @@
       border-bottom: 1px solid rgba(255, 255, 255, 0.3);
       z-index: 1030;
       box-shadow: 0 4px 30px rgba(0, 0, 0, 0.04);
-      padding-top: 0 !important;
-      padding-bottom: 0 !important;
+      padding: 0 !important;
     }
     .header-minimal .container { padding-top: 0.75rem; padding-bottom: 0.75rem; }
-
-    .btn-back {
-      background: rgba(37, 99, 235, 0.08);
-      color: #2563eb;
-      border: 1px solid rgba(37, 99, 235, 0.2);
-      transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-    }
-    .btn-back:hover {
-      background: #2563eb;
-      color: white;
-      transform: translateX(-3px);
-      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
-    }
-    .brand-logo-mini {
-      height: 40px;
-      width: auto;
-      margin-right: 14px;
-      transition: transform 0.2s;
-    }
+    .brand-logo-mini { height: 40px; width: auto; margin-right: 14px; transition: transform 0.2s; }
     .brand-logo-mini:hover { transform: scale(1.05); }
-    .brand-title-mini {
-      font-weight: 700;
-      color: #0a3d62;
-      font-size: 1.3rem;
-      line-height: 1.2;
-      letter-spacing: -0.02em;
-    }
-    .brand-sub-mini {
-      font-size: 0.8rem;
-      color: #64748b;
-      display: block;
-      letter-spacing: 0.02em;
-    }
+    .brand-title-mini { font-weight: 700; color: #0a3d62; font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
+    .brand-sub-mini { font-size: 0.8rem; color: #64748b; display: block; letter-spacing: 0.02em; }
 
     #navbarUserMenu { display: flex; align-items: center; gap: 8px; }
     .user-menu-area .dropdown-toggle { border-radius: 50px; padding: 0.3rem 1rem; font-size: 0.9rem; }
     .user-menu-area .btn-outline-primary { border-radius: 50px; padding: 0.3rem 1.2rem; font-size: 0.9rem; }
 
-    /* ============ CACHE INDICATOR ============ */
-    .cache-indicator {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      font-size: 0.7rem;
-      font-weight: 600;
-      padding: 0.25rem 0.6rem;
-      border-radius: 9999px;
-      transition: all 0.3s ease;
-      opacity: 0.7;
+    /* ============ HERO ============ */
+    .hero-mini {
+      background: linear-gradient(145deg, #ffffff 0%, #f1f5f9 100%);
+      border-bottom: 1px solid rgba(203, 213, 225, 0.4);
+      padding: 2rem 0 1.5rem 0;
+      position: relative;
+      overflow: hidden;
     }
-    .cache-indicator.instant { background: rgba(22, 163, 74, 0.1); color: #15803d; }
-    .cache-indicator.loading { background: rgba(37, 99, 235, 0.1); color: #1e40af; }
-    .cache-indicator.updated {
-      background: rgba(22, 163, 74, 0.15); color: #15803d;
-      opacity: 1;
-      animation: pulse-badge 0.5s ease;
+    .hero-mini::before {
+      content: '';
+      position: absolute;
+      top: -30%; left: -10%;
+      width: 60%; height: 120%;
+      background: radial-gradient(ellipse at 30% 40%, rgba(37, 99, 235, 0.04) 0%, transparent 70%);
+      pointer-events: none;
     }
-    @keyframes pulse-badge {
-      0% { transform: scale(1); }
-      50% { transform: scale(1.15); }
-      100% { transform: scale(1); }
+    .hero-title-mini {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      background: linear-gradient(135deg, #0a3d62 0%, #2563eb 80%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
     }
+    .hero-sub-mini { font-size: 1rem; color: #475569; }
 
     /* ============ GLASS CARD ============ */
     .glass-card {
@@ -138,207 +87,375 @@
       box-shadow: 0 8px 32px rgba(0, 0, 0, 0.04);
       transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
-    .glass-card:hover {
-      transform: translateY(-4px);
-      box-shadow: 0 20px 50px rgba(37, 99, 235, 0.08);
-      border-color: rgba(37, 99, 235, 0.2);
+
+    /* ============ FORM ============ */
+    .form-section {
+      background: rgba(255, 255, 255, 0.7);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(203, 213, 225, 0.4);
+      border-radius: 20px;
+      padding: 1.5rem;
+      margin-bottom: 1.25rem;
+    }
+    .form-section .section-title {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: #0a3d62;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 2px solid rgba(37, 99, 235, 0.1);
+    }
+    .form-section .section-title i {
+      color: #2563eb;
+      font-size: 1.2rem;
     }
 
-    .section-title {
-      font-weight: 650;
-      font-size: 1.5rem;
-      color: #0f172a;
-      border-left: 6px solid #2563eb;
-      padding-left: 1.2rem;
-      margin-bottom: 1.5rem;
-      line-height: 1.3;
+    .form-label {
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: #334155;
+      margin-bottom: 0.4rem;
     }
+    .form-label .req { color: #ef4444; margin-left: 2px; }
+    .form-control, .form-select {
+      border-radius: 12px;
+      border: 1.5px solid #cbd5e1;
+      padding: 0.65rem 1rem;
+      font-size: 0.95rem;
+      transition: all 0.2s;
+      background: rgba(255, 255, 255, 0.8);
+    }
+    .form-control:focus, .form-select:focus {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+      background: #fff;
+    }
+    .form-control.is-invalid-highlight {
+      border-color: #ef4444 !important;
+      background: #fef2f2 !important;
+      animation: pulseInvalid 1s ease;
+    }
+    @keyframes pulseInvalid {
+      0%, 100% { box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15); }
+      50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.05); }
+    }
+    .form-text { font-size: 0.78rem; color: #64748b; }
+
+    /* File upload */
+    .file-upload-box {
+      border: 2px dashed #cbd5e1;
+      border-radius: 16px;
+      padding: 1.25rem;
+      text-align: center;
+      background: rgba(248, 250, 252, 0.6);
+      cursor: pointer;
+      transition: all 0.2s;
+      position: relative;
+    }
+    .file-upload-box:hover {
+      border-color: #2563eb;
+      background: rgba(37, 99, 235, 0.04);
+    }
+    .file-upload-box.has-file {
+      border-color: #16a34a;
+      background: rgba(22, 163, 74, 0.04);
+    }
+    .file-upload-box input[type="file"] {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer;
+    }
+    .file-upload-box .upload-icon {
+      width: 44px; height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.1), rgba(37, 99, 235, 0.03));
+      display: flex; align-items: center; justify-content: center;
+      margin: 0 auto 0.5rem;
+      font-size: 1.3rem; color: #2563eb;
+    }
+    .file-upload-box.has-file .upload-icon {
+      background: linear-gradient(135deg, #16a34a, #15803d);
+      color: #fff;
+    }
+    .file-upload-box .upload-text { font-size: 0.85rem; font-weight: 600; color: #475569; }
+    .file-upload-box .upload-hint { font-size: 0.72rem; color: #94a3b8; margin-top: 0.2rem; }
+    .file-upload-box .file-name {
+      font-size: 0.8rem; color: #16a34a; font-weight: 600;
+      margin-top: 0.5rem; word-break: break-all;
+    }
+
+    .btn-submit {
+      background: linear-gradient(135deg, #2563eb, #1e4bb3);
+      border: none;
+      color: #fff;
+      font-weight: 700;
+      font-size: 1rem;
+      padding: 0.9rem 2rem;
+      border-radius: 50px;
+      box-shadow: 0 8px 24px rgba(37, 99, 235, 0.3);
+      transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .btn-submit:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 32px rgba(37, 99, 235, 0.4);
+      color: #fff;
+    }
+    .btn-submit:disabled { opacity: 0.7; cursor: not-allowed; }
 
     /* ============ SKELETON ============ */
-    .skeleton-box {
-      background: linear-gradient(90deg, #e2e8f0 0%, #f1f5f9 50%, #e2e8f0 100%);
+    .skeleton { display: none; }
+    body.show-skeleton .skeleton { display: block; }
+    body.show-skeleton #formContainer,
+    body.show-skeleton #closedNotice,
+    body.show-skeleton #successContainer { display: none !important; }
+
+    #formContainer { opacity: 1; transition: opacity 0.15s ease-in; }
+
+    .skel-line {
+      height: 14px;
+      background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
       background-size: 200% 100%;
+      animation: skelShimmer 1.4s infinite;
       border-radius: 8px;
-      animation: shimmer 1.5s infinite linear;
-      display: inline-block;
+      margin-bottom: 0.75rem;
     }
-    @keyframes shimmer {
+    .skel-line.w-75 { width: 75%; }
+    .skel-line.w-50 { width: 50%; }
+    .skel-line.h-lg { height: 44px; margin-bottom: 1rem; }
+    @keyframes skelShimmer {
       0% { background-position: 200% 0; }
       100% { background-position: -200% 0; }
     }
 
-    /* ============ SIGNATURE ============ */
-    .signature-wrapper {
-      position: relative;
-      width: 100%;
-      max-width: 500px;
-      margin: 0 auto;
-    }
-    .signature-area {
-      border: 2px dashed #cbd5e1;
-      border-radius: 20px;
-      background: #fafbfc;
-      padding: 8px;
-      transition: all 0.2s ease;
-      position: relative;
-      cursor: crosshair;
-      touch-action: none;
-      user-select: none;
-      -webkit-user-select: none;
-    }
-    .signature-area:hover { border-color: #94a3b8; }
-    .signature-area:focus-within {
-      border-color: #2563eb;
-      background: #ffffff;
-      box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
-    }
-    .signature-area canvas {
-      width: 100%;
-      height: auto;
-      aspect-ratio: 4 / 2;
-      max-width: 100%;
-      background: white;
-      display: block;
-      border-radius: 12px;
-      margin: 0 auto;
-      touch-action: none !important;
-      min-height: 160px;
-      cursor: crosshair;
-      -webkit-touch-callout: none;
-    }
-
-    .signature-hint {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      color: #94a3b8;
-      font-size: 0.9rem;
-      pointer-events: none;
-      opacity: 0.7;
-      transition: opacity 0.3s ease;
-      font-weight: 400;
-      background: rgba(255,255,255,0.6);
-      padding: 4px 14px;
-      border-radius: 50px;
-      backdrop-filter: blur(2px);
-    }
-    .signature-area.drawing .signature-hint {
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    /* ============ ID CARD ============ */
-    .id-card-wrapper {
-      max-width: 450px;
-      margin: 0 auto;
-      padding: 10px;
-      background: transparent;
-    }
-    .id-card {
-      background: linear-gradient(145deg, #ffffff 0%, #f8fafc 100%);
-      border-radius: 20px;
-      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.08);
-      padding: 24px;
-      border: 1px solid rgba(255, 255, 255, 0.8);
-      position: relative;
-      overflow: hidden;
-      transition: transform 0.2s ease;
-    }
-    .id-card:hover { transform: translateY(-4px); box-shadow: 0 16px 48px rgba(0,0,0,0.12); }
-
-    .id-card .header {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      border-bottom: 2px solid #14994c;
-      padding-bottom: 12px;
-      margin-bottom: 16px;
-    }
-    .id-card .header img { height: 35px; width: auto; }
-    .id-card .header h5 { margin: 0; font-weight: 700; color: #0f172a; font-size: 1.1rem; line-height: 1.2; }
-    .id-card .header h5 small { font-weight: 400; font-size: 0.75rem; color: #64748b; display: block; }
-
-    .id-card .body {
-      display: flex;
-      gap: 20px;
-      align-items: center;
-      flex-wrap: nowrap;
-    }
-    .id-card .qr-area {
-      flex-shrink: 0;
-      width: 120px;
-      height: 120px;
-      background: white;
-      border-radius: 16px;
-      padding: 6px;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      border: 1px solid #e2e8f0;
-    }
-    .id-card .qr-area canvas, .id-card .qr-area img { width: 100%; height: auto; max-width: 110px; }
-
-    .id-card .data-area {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .id-card .data-area .label { font-size: 0.65rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 2px; display: block; }
-    .id-card .data-area .value { font-weight: 600; color: #0f172a; font-size: 0.95rem; line-height: 1.3; word-break: break-word; }
-
-    .id-card .footer {
-      margin-top: 14px;
-      border-top: 1px solid #e2e8f0;
-      padding-top: 10px;
+    /* ============ SUCCESS SCREEN ============ */
+    .success-screen {
       text-align: center;
-      font-size: 0.75rem;
-      color: #64748b;
+      padding: 2rem 1.5rem;
     }
-    .id-card .footer span { color: #2563eb; font-weight: 600; }
-
-    @media (max-width: 480px) {
-      .id-card .body { flex-wrap: wrap; justify-content: center; text-align: center; }
-      .id-card .qr-area { margin: 0 auto 10px auto; }
+    .success-icon-wrapper {
+      width: 110px; height: 110px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #16a34a, #15803d);
+      display: flex; align-items: center; justify-content: center;
+      margin: 0 auto 1.5rem;
+      color: #fff;
+      font-size: 3.5rem;
+      box-shadow: 0 16px 40px rgba(22, 163, 74, 0.35);
+      animation: popSuccess 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) both;
     }
-
-    /* ============ ADMIN CONTACT ============ */
-    .admin-contact {
-      background: #eff6ff;
-      border-left: 4px solid #2563eb;
-      border-radius: 12px;
-      padding: 1rem;
-      margin-bottom: 2rem;
+    @keyframes popSuccess {
+      0% { opacity: 0; transform: scale(0.3) rotate(-45deg); }
+      60% { transform: scale(1.1) rotate(5deg); }
+      100% { opacity: 1; transform: scale(1) rotate(0); }
     }
-    .template-card {
-      background: #f8fafc;
-      border: 1px dashed #cbd5e1;
-      border-radius: 16px;
-      padding: 1.25rem;
-      transition: background 0.2s;
+    .success-title {
+      font-size: 2.5rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: #15803d;
+      margin-bottom: 0.5rem;
+      animation: fadeInUp 0.6s ease 0.2s both;
     }
-    .template-card:hover { background: #f1f5f9; }
-    .template-card .btn {
-      border-radius: 50px;
-      padding: 0.4rem 1.2rem;
+    .success-subtitle {
+      font-size: 1.1rem;
+      color: #475569;
+      margin-bottom: 1.5rem;
+      animation: fadeInUp 0.6s ease 0.35s both;
     }
-    .whatsapp-btn {
-      background-color: #25d366;
-      color: white;
-      border: none;
-    }
-    .whatsapp-btn:hover {
-      background-color: #1da851;
-      color: white;
-    }
-
-    /* ============ ANIMASI ============ */
-    .fade-up { animation: fadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
-    @keyframes fadeUp {
+    @keyframes fadeInUp {
       from { opacity: 0; transform: translateY(20px); }
       to { opacity: 1; transform: translateY(0); }
     }
+    .success-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: #fef3c7;
+      color: #92400e;
+      padding: 0.6rem 1.4rem;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      border: 1.5px solid #fde68a;
+      margin-bottom: 1.75rem;
+      animation: fadeInUp 0.6s ease 0.5s both;
+    }
+    .success-status-badge i { font-size: 1.1rem; }
+
+    /* ============ PARTICIPANT CARD ============ */
+    .participant-card {
+      background: #ffffff;
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 12px 40px rgba(37, 99, 235, 0.15);
+      border: 2px solid #e0e7ff;
+      max-width: 420px;
+      margin: 0 auto 1.75rem;
+      text-align: left;
+      animation: fadeInUp 0.7s ease 0.6s both;
+      position: relative;
+    }
+    .pc-header {
+      background: linear-gradient(135deg, #1e4bb3, #2563eb);
+      color: #fff;
+      padding: 1rem 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .pc-logo {
+      width: 42px; height: 42px;
+      background: #fff;
+      border-radius: 12px;
+      padding: 4px;
+      object-fit: contain;
+    }
+    .pc-header-text { line-height: 1.15; }
+    .pc-org { font-size: 1.1rem; font-weight: 800; letter-spacing: -0.02em; }
+    .pc-org-sub { font-size: 0.72rem; opacity: 0.9; text-transform: uppercase; letter-spacing: 0.08em; }
+
+    .pc-body {
+      padding: 1.25rem;
+      display: flex;
+      gap: 1rem;
+      align-items: center;
+    }
+    .pc-photo {
+      width: 72px; height: 72px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #eff6ff, #e0e7ff);
+      display: flex; align-items: center; justify-content: center;
+      color: #2563eb;
+      font-size: 2rem;
+      flex-shrink: 0;
+      overflow: hidden;
+      border: 2px solid #e0e7ff;
+    }
+    .pc-photo img { width: 100%; height: 100%; object-fit: cover; }
+    .pc-info { flex: 1; min-width: 0; }
+    .pc-label {
+      font-size: 0.65rem;
+      font-weight: 700;
+      color: #94a3b8;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-top: 0.5rem;
+      margin-bottom: 0.15rem;
+    }
+    .pc-label:first-child { margin-top: 0; }
+    .pc-name {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #0f172a;
+      line-height: 1.25;
+      word-break: break-word;
+    }
+    .pc-id {
+      font-size: 1.4rem;
+      font-weight: 800;
+      color: #2563eb;
+      font-family: 'Courier New', monospace;
+      letter-spacing: 0.02em;
+    }
+    .pc-angkatan {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #475569;
+      word-break: break-word;
+    }
+    .pc-qr {
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .pc-qr img {
+      width: 90px; height: 90px;
+      border: 2px solid #e0e7ff;
+      border-radius: 10px;
+      background: #fff;
+      display: block;
+    }
+    .pc-qr-label {
+      font-size: 0.6rem;
+      color: #94a3b8;
+      margin-top: 0.35rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .pc-footer {
+      background: #f8fafc;
+      border-top: 1px dashed #cbd5e1;
+      padding: 0.75rem 1.25rem;
+      font-size: 0.72rem;
+      color: #64748b;
+      text-align: center;
+    }
+
+    /* ============ SUCCESS ACTIONS ============ */
+    .success-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      justify-content: center;
+      margin-top: 1.5rem;
+      animation: fadeInUp 0.6s ease 0.8s both;
+    }
+    .success-actions .btn {
+      border-radius: 50px;
+      padding: 0.7rem 1.5rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    /* ============ CLOSED NOTICE ============ */
+    .status-card {
+      text-align: center;
+      padding: 3rem 2rem;
+      border-radius: 24px;
+    }
+    .status-card.closed .status-icon {
+      width: 88px; height: 88px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      margin: 0 auto 1.25rem;
+      font-size: 2.5rem;
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #fff;
+      box-shadow: 0 12px 32px rgba(245, 158, 11, 0.3);
+    }
+    .status-card.closed h3 { font-weight: 700; margin-bottom: 0.5rem; }
+    .status-card.closed p { color: #475569; }
+
+    /* ============ DUPLICATE MODAL ============ */
+    .duplicate-modal-icon {
+      width: 70px; height: 70px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 2rem;
+      margin: 0 auto 1rem;
+    }
+    .duplicate-data-box {
+      background: #fef3c7;
+      border: 1.5px solid #fde68a;
+      border-radius: 14px;
+      padding: 1rem;
+      margin: 1rem 0;
+      text-align: left;
+    }
+    .duplicate-data-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.4rem 0;
+      border-bottom: 1px dashed #fcd34d;
+      font-size: 0.9rem;
+    }
+    .duplicate-data-row:last-child { border-bottom: none; }
+    .duplicate-data-row strong { color: #92400e; }
 
     /* ============ FOOTER ============ */
     .footer-modern {
@@ -346,80 +463,62 @@
       color: #64748b;
       margin-top: auto;
       text-align: center;
-      padding: 1.5rem 0;
-      border-top: 1px solid #e2e8f0;
-      background: white;
+      padding: 2rem 0;
+      border-top: 1px solid rgba(203, 213, 225, 0.4);
+      background: rgba(255, 255, 255, 0.6);
+      backdrop-filter: blur(4px);
     }
 
-    /* ============ CAMERA MODAL ============ */
-    #cameraModal .modal-body {
-      background: #000;
-      padding: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      position: relative;
-    }
-    #cameraVideo {
-      width: 100%;
-      height: auto;
-      max-height: 80vh;
-      object-fit: contain;
-    }
-    .camera-controls {
-      position: absolute;
-      bottom: 30px;
-      left: 0;
-      right: 0;
-    }
-    .camera-controls .btn {
-      width: 70px;
-      height: 70px;
-      border-radius: 50%;
-      background: white;
-      color: #0f172a;
-      border: 4px solid #cbd5e1;
-      font-size: 1.6rem;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 4px 14px rgba(0,0,0,0.3);
-      transition: transform 0.15s ease;
-    }
-    .camera-controls .btn:active { transform: scale(0.9); }
+    /* ============ TOAST ============ */
+    .toast-container { z-index: 9999; }
 
-    /* ============ RESPONSIVE ============ */
-    @media (max-width: 576px) {
-      .glass-card { border-radius: 16px; padding: 1rem !important; }
-      .header-minimal .container { padding: 0 0.5rem; }
-      .btn-back { font-size: 0.8rem; padding: 0.2rem 0.8rem; }
-      .brand-title-mini { display: none; }
-      .brand-sub-mini { display: none; }
-      .user-menu-area .dropdown-toggle { font-size: 0.75rem; padding: 0.2rem 0.8rem; }
-      .signature-area canvas { min-height: 140px; }
-      .section-title { font-size: 1.2rem; padding-left: 0.9rem; border-left-width: 5px; }
-      .cache-indicator { font-size: 0.65rem; }
-    }
-
+    /* ============ PRINT ============ */
     @media print {
-      .header-minimal, .footer-modern, #cameraModal,
-      .btn, .admin-contact { display: none !important; }
-      body { background: #fff; }
-      .glass-card, .id-card { box-shadow: none; border: 1px solid #ccc; }
+      @page { size: A4 portrait; margin: 12mm; }
+      body { background: #fff !important; }
+      body * { visibility: hidden !important; }
+      #participantCard, #participantCard * { visibility: visible !important; }
+      #participantCard {
+        position: absolute !important;
+        top: 20mm;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 90mm;
+        box-shadow: none !important;
+        border: 1.5px solid #94a3b8 !important;
+        page-break-inside: avoid;
+      }
+      .success-actions, .success-status-badge, .hero-mini,
+      .header-minimal, .footer-modern, .success-icon-wrapper,
+      .success-title, .success-subtitle { display: none !important; }
     }
+
+    @media (max-width: 576px) {
+      .hero-title-mini { font-size: 1.5rem; }
+      .hero-sub-mini { font-size: 0.9rem; }
+      .header-minimal .container { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+      .brand-title-mini { font-size: 1.1rem; }
+      .brand-sub-mini { font-size: 0.7rem; }
+      .form-section { padding: 1.1rem; }
+      .form-section .section-title { font-size: 1rem; }
+      .success-title { font-size: 1.8rem; }
+      .success-icon-wrapper { width: 90px; height: 90px; font-size: 2.8rem; }
+      .pc-body { flex-wrap: wrap; }
+      .pc-qr img { width: 80px; height: 80px; }
+    }
+
+    ::-webkit-scrollbar { width: 8px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 10px; }
+    ::-webkit-scrollbar-thumb { background: #2563eb; border-radius: 10px; }
+    ::-webkit-scrollbar-thumb:hover { background: #1e4bb3; }
   </style>
 </head>
 <body>
 
-  <a href="#main-content" class="skip-link">Lewati ke konten utama</a>
-
   <header class="header-minimal sticky-top shadow-sm">
     <div class="container d-flex justify-content-between align-items-center py-3">
       <div class="d-flex align-items-center gap-2">
-        <a href="/bisaa/index.html" class="btn btn-back rounded-pill" aria-label="Kembali ke beranda">
-          <i class="bi bi-arrow-left me-1" aria-hidden="true"></i> Kembali
-        </a>
-        <a href="/bisaa/index.html" class="brand-minimal text-decoration-none d-flex align-items-center ms-1">
+        <a href="/bisaa/index.html" class="d-flex align-items-center text-decoration-none">
           <img src="/bisaa/LOGOANSOR.webp" alt="GP Ansor" class="brand-logo-mini">
           <div>
             <div class="brand-title-mini">PKD GP Ansor</div>
@@ -431,49 +530,175 @@
     </div>
   </header>
 
-  <main id="main-content" class="container" style="padding: 2rem 0; max-width: 1000px; flex: 1;">
-    <div class="glass-card p-4 fade-up">
-      <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
-        <h1 class="section-title mb-0" style="border-left: none; padding-left: 0;">
-          <i class="bi bi-person-badge me-2" aria-hidden="true"></i>Form Data Peserta PKD
-        </h1>
-        <span id="cacheIndicator" class="cache-indicator loading" aria-live="polite">
-          <span class="spinner-border spinner-border-sm" style="width:10px;height:10px;border-width:1.5px;" role="status" aria-hidden="true"></span>
-          <span id="cacheIndicatorText">Memuat…</span>
-        </span>
+  <main class="flex-grow-1">
+    <section class="hero-mini">
+      <div class="container">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <a href="/bisaa/index.html" class="btn btn-sm btn-outline-primary rounded-pill">
+            <i class="bi bi-arrow-left me-1"></i>Kembali
+          </a>
+        </div>
+        <h1 class="hero-title-mini">Form Pendaftaran Peserta</h1>
+        <p class="hero-sub-mini mb-0">Lengkapi data diri Anda untuk mengikuti Pelatihan Kepemimpinan Dasar GP Ansor Kabupaten Bantul.</p>
+      </div>
+    </section>
+
+    <section class="container py-4" style="max-width: 820px;">
+
+      <!-- SKELETON -->
+      <div id="loadingSkeleton" class="skeleton glass-card p-4">
+        <div class="skel-line w-50 h-lg"></div>
+        <div class="skel-line w-75"></div>
+        <div class="skel-line w-50"></div>
+        <div class="skel-line h-lg mt-3"></div>
+        <div class="skel-line w-75"></div>
+        <div class="skel-line w-50"></div>
+        <div class="skel-line h-lg mt-3"></div>
+        <div class="skel-line w-75"></div>
       </div>
 
-      <div id="pesertaFormContainer" aria-live="polite" aria-busy="true">
-        <!-- Skeleton initial -->
-        <div class="mb-3">
-          <div class="skeleton-box" style="height:24px;width:60%;margin-bottom:16px;"></div>
-          <div class="skeleton-box" style="height:16px;width:80%;margin-bottom:10px;"></div>
-          <div class="skeleton-box" style="height:40px;width:100%;border-radius:12px;margin-bottom:16px;"></div>
-          <div class="skeleton-box" style="height:16px;width:60%;margin-bottom:10px;"></div>
-          <div class="skeleton-box" style="height:40px;width:100%;border-radius:12px;margin-bottom:16px;"></div>
-        </div>
+      <!-- CLOSED NOTICE -->
+      <div id="closedNotice" class="status-card closed glass-card" style="display:none;">
+        <div class="status-icon"><i class="bi bi-lock-fill"></i></div>
+        <h3>Pendaftaran Ditutup</h3>
+        <p>Mohon maaf, pendaftaran peserta PKD sedang tidak dibuka.<br>Silakan cek kembali nanti atau hubungi admin melalui halaman FAQ di beranda.</p>
+        <a href="/bisaa/index.html" class="btn btn-primary rounded-pill px-4 mt-3">
+          <i class="bi bi-house me-1"></i>Kembali ke Beranda
+        </a>
       </div>
-    </div>
-  </main>
 
-  <div class="modal fade" id="cameraModal" tabindex="-1" data-bs-backdrop="static" aria-hidden="true">
-    <div class="modal-dialog modal-fullscreen">
-      <div class="modal-content bg-dark">
-        <div class="modal-header border-0">
-          <h5 class="modal-title text-white" id="cameraModalTitle">Ambil Foto</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup kamera"></button>
-        </div>
-        <div class="modal-body">
-          <video id="cameraVideo" autoplay playsinline muted aria-label="Preview kamera"></video>
-          <div class="camera-controls text-center">
-            <button type="button" class="btn" id="capturePhotoBtn" aria-label="Ambil foto">
-              <i class="bi bi-camera-fill" aria-hidden="true"></i>
+      <!-- FORM CONTAINER -->
+      <div id="formContainer" class="glass-card p-4 p-md-5" style="display:none;">
+        <form id="pesertaForm" novalidate>
+
+          <div class="form-section">
+            <div class="section-title">
+              <i class="bi bi-flag-fill"></i>
+              <span>Pilih Angkatan PKD</span>
+            </div>
+            <div id="angkatanContainer"></div>
+          </div>
+
+          <div class="form-section">
+            <div class="section-title">
+              <i class="bi bi-person-vcard-fill"></i>
+              <span>Data Diri</span>
+            </div>
+            <div id="fieldsContainer" class="row g-3"></div>
+          </div>
+
+          <div class="form-section">
+            <div class="section-title">
+              <i class="bi bi-cloud-arrow-up-fill"></i>
+              <span>Upload Berkas <small class="text-muted fw-normal">(opsional)</small></span>
+            </div>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label">Foto Diri</label>
+                <label class="file-upload-box w-100 d-block" id="fotoBox">
+                  <input type="file" id="fotoInput" accept="image/jpeg,image/png,image/webp">
+                  <div class="upload-icon"><i class="bi bi-camera-fill"></i></div>
+                  <div class="upload-text">Klik untuk pilih foto</div>
+                  <div class="upload-hint">JPG / PNG / WEBP · Maks 5 MB</div>
+                  <div class="file-name" id="fotoName" style="display:none;"></div>
+                </label>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label">Surat Rekomendasi</label>
+                <label class="file-upload-box w-100 d-block" id="suratBox">
+                  <input type="file" id="suratInput" accept="image/jpeg,image/png,image/webp,application/pdf">
+                  <div class="upload-icon"><i class="bi bi-file-earmark-text-fill"></i></div>
+                  <div class="upload-text">Klik untuk pilih file</div>
+                  <div class="upload-hint">JPG / PNG / WEBP / PDF · Maks 5 MB</div>
+                  <div class="file-name" id="suratName" style="display:none;"></div>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-center mt-4">
+            <button type="submit" class="btn btn-submit w-100" id="submitBtn">
+              <span id="submitBtnText"><i class="bi bi-send-fill me-2"></i>Kirim Pendaftaran</span>
+              <span id="submitBtnSpinner" class="spinner-border spinner-border-sm ms-2" style="display:none;"></span>
             </button>
+            <p class="form-text mt-2 mb-0">
+              <i class="bi bi-shield-check me-1"></i>Data Anda aman dan hanya digunakan untuk keperluan PKD.
+            </p>
+          </div>
+
+        </form>
+      </div>
+
+      <!-- SUCCESS SCREEN -->
+      <div id="successContainer" class="glass-card" style="display:none;">
+        <div class="success-screen">
+          <div class="success-icon-wrapper">
+            <i class="bi bi-check-lg"></i>
+          </div>
+
+          <h2 class="success-title">Terima Kasih! 🎉</h2>
+          <p class="success-subtitle">
+            Pendaftaran <strong id="successName">Anda</strong> telah berhasil dikirim.
+          </p>
+
+          <div class="success-status-badge">
+            <i class="bi bi-hourglass-split"></i>
+            <span>Status: Menunggu Verifikasi Admin</span>
+          </div>
+
+          <!-- KARTU PESERTA -->
+          <div class="participant-card" id="participantCard">
+            <div class="pc-header">
+              <img src="/bisaa/LOGOANSOR.webp" alt="GP Ansor" class="pc-logo">
+              <div class="pc-header-text">
+                <div class="pc-org">PKD GP ANSOR</div>
+                <div class="pc-org-sub">Kabupaten Bantul</div>
+              </div>
+            </div>
+            <div class="pc-body">
+              <div class="pc-photo" id="cardPhoto">
+                <i class="bi bi-person-fill"></i>
+              </div>
+              <div class="pc-info">
+                <div class="pc-label">Nama Peserta</div>
+                <div class="pc-name" id="cardName">—</div>
+                <div class="pc-label">ID Peserta</div>
+                <div class="pc-id" id="cardId">—</div>
+                <div class="pc-label">Angkatan</div>
+                <div class="pc-angkatan" id="cardAngkatan">—</div>
+              </div>
+              <div class="pc-qr">
+                <img id="cardQr" src="" alt="QR Code Peserta">
+                <div class="pc-qr-label">Scan untuk absen</div>
+              </div>
+            </div>
+            <div class="pc-footer">
+              <i class="bi bi-info-circle me-1"></i>
+              Simpan atau cetak kartu ini. Gunakan ID/QR untuk absensi PKD.
+            </div>
+          </div>
+
+          <div class="alert alert-info small mb-3" style="border-radius: 12px; max-width: 520px; margin: 0 auto;">
+            <i class="bi bi-info-circle-fill me-1"></i>
+            Data Anda akan diverifikasi oleh admin. Setelah disetujui, Anda akan menerima akses member melalui WhatsApp <strong id="successHp">—</strong>.
+          </div>
+
+          <div class="success-actions">
+            <button type="button" class="btn btn-primary" onclick="printCard()">
+              <i class="bi bi-printer-fill"></i> Cetak / Simpan Kartu
+            </button>
+            <button type="button" class="btn btn-success" onclick="resetForNew()">
+              <i class="bi bi-person-plus-fill"></i> Daftar Teman Lain
+            </button>
+            <a href="/bisaa/index.html" class="btn btn-outline-secondary">
+              <i class="bi bi-house-fill"></i> Beranda
+            </a>
           </div>
         </div>
       </div>
-    </div>
-  </div>
+
+    </section>
+  </main>
 
   <footer class="footer-modern container">
     <div class="d-flex justify-content-center align-items-center gap-2 flex-wrap">
@@ -482,1111 +707,709 @@
     </div>
   </footer>
 
+  <!-- TOAST -->
+  <div class="toast-container position-fixed bottom-0 end-0 p-3" id="toastContainer"></div>
+
+  <!-- DUPLICATE MODAL -->
+  <div class="modal fade" id="duplicateModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 shadow-lg" style="border-radius: 24px; overflow: hidden;">
+        <div class="modal-header border-0 pb-0">
+          <button type="button" class="btn-close ms-auto" data-bs-dismiss="modal" aria-label="Tutup"></button>
+        </div>
+        <div class="modal-body px-4 pb-4">
+          <div class="duplicate-modal-icon">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+          </div>
+          <h4 class="text-center fw-bold mb-2">Data Sudah Terdaftar</h4>
+          <p class="text-center text-muted mb-3 small">
+            Pendaftaran dengan <strong>nama</strong> dan <strong>nomor HP</strong> yang sama sudah pernah dilakukan.
+            Berikut data yang sudah ada:
+          </p>
+
+          <div class="duplicate-data-box">
+            <div class="duplicate-data-row">
+              <span class="text-muted">Nama</span>
+              <strong id="dupName">—</strong>
+            </div>
+            <div class="duplicate-data-row">
+              <span class="text-muted">No HP</span>
+              <strong id="dupHp">—</strong>
+            </div>
+            <div class="duplicate-data-row">
+              <span class="text-muted">ID Peserta</span>
+              <strong id="dupId">—</strong>
+            </div>
+            <div class="duplicate-data-row">
+              <span class="text-muted">Angkatan</span>
+              <strong id="dupAngkatan">—</strong>
+            </div>
+            <div class="duplicate-data-row">
+              <span class="text-muted">Status</span>
+              <strong id="dupStatus">—</strong>
+            </div>
+          </div>
+
+          <div class="alert alert-warning small mb-3" style="border-radius: 12px; font-size: 0.85rem;">
+            <i class="bi bi-info-circle-fill me-1"></i>
+            Jika ini kesalahan atau ingin mendaftar untuk angkatan berbeda, silakan hubungi admin melalui WhatsApp.
+          </div>
+
+          <div class="d-grid gap-2">
+            <button type="button" class="btn btn-warning rounded-pill fw-semibold" data-bs-dismiss="modal">
+              <i class="bi bi-pencil-square me-1"></i>Perbaiki Data Saya
+            </button>
+            <button type="button" class="btn btn-outline-primary rounded-pill" id="btnDaftarTemanLain">
+              <i class="bi bi-person-plus me-1"></i>Daftar Teman Lain
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
   <script type="module">
     // ============================================================
-    //   peserta.html v28.5.0 — INSTANT LOAD + AUTO UPDATE
-    //   FIX: dropdown Angkatan PKD selalu terisi untuk publik
+    //   peserta.html v28.5.5 — Form + Kartu + Duplicate Check
+    // ============================================================
+    // CHANGELOG v28.5.5 (dari v28.5.2):
+    //   ✅ NEW: Layar "Terima Kasih" besar setelah submit berhasil
+    //   ✅ NEW: Kartu peserta otomatis (nama, ID, angkatan, QR)
+    //   ✅ NEW: Deteksi duplikat (nama + no_hp sama) sebelum submit
+    //   ✅ NEW: Modal peringatan duplikat dengan detail data yang ada
+    //   ✅ NEW: Tombol "Daftar Teman Lain" — reset form tanpa reload
+    //   ✅ NEW: Tombol "Cetak / Simpan Kartu" (print-friendly)
+    //   ✅ NEW: Highlight field yang duplikat (nama, no_hp)
+    //   ✅ IMPROVE: Form soft reset dengan preserve angkatan terakhir
+    //   ✅ KEEP: Strategi A+B (SWR + server cache bust) — zero regression
     // ============================================================
 
     import {
-      guardPublicAccess,
       callApi,
-      showToast,
-      escapeHtml,
-      submitPeserta,
       updateNavbarMenu,
-      fileToBase64,
+      showToast,
+      getUserRole,
+      escapeHtml,
     } from '/bisaa/js/core/api.js';
 
-    import {
-      getDefaultFormFields,
-      normalizeFormStructure,
-    } from '/bisaa/js/core/form-defaults.js';
-
-    import { BASE_PATH } from '/bisaa/js/core/config.js';
     import { createPublicCache } from '/bisaa/js/core/public-cache.js';
+
+    // ============================================================
+    //   CONSTANTS
+    // ============================================================
+    const BASE_PATH = '/bisaa/';
+    const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
+    const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+
+    const DEFAULT_FORM_SETTINGS = [
+      { field: 'nama_lengkap',          label: 'Nama Lengkap',            required: true,  enabled: true },
+      { field: 'tempat_tgl_lahir',      label: 'Tempat, Tanggal Lahir',   required: false, enabled: true },
+      { field: 'no_hp',                 label: 'No HP (WhatsApp)',        required: true,  enabled: true },
+      { field: 'email',                 label: 'Email',                   required: false, enabled: true },
+      { field: 'alamat',                label: 'Alamat Lengkap',          required: true,  enabled: true },
+      { field: 'pendidikan_terakhir',   label: 'Pendidikan Terakhir',     required: false, enabled: true },
+      { field: 'pekerjaan',             label: 'Pekerjaan',               required: false, enabled: true },
+      { field: 'utusan',                label: 'Utusan / Asal',           required: true,  enabled: true },
+      { field: 'pengalaman_organisasi', label: 'Pengalaman Organisasi',   required: false, enabled: true }
+    ];
 
     // ============================================================
     //   STATE
     // ============================================================
-    let formStructure = [];
-    let angkatanPKDList = [];
-    let cameraStream = null;
-    let cameraActive = false;
-    let currentCameraTarget = '';
-    let sigPad = null;
-    let resizeTimer = null;
-    let formCacheInstance = null;
-    let angkatanCacheInstance = null;
-    let cacheIndicatorTimer = null;
-
-    const FORM_STATE_KEY = 'pkd_peserta_form_state_v4';
-    const MAX_FILE_SIZE_MB = 5;
-
-    // ============================================================
-    //   CACHE INDICATOR
-    // ============================================================
-    function setCacheIndicator(state, text) {
-      const el = document.getElementById('cacheIndicator');
-      const textEl = document.getElementById('cacheIndicatorText');
-      if (!el || !textEl) return;
-
-      if (cacheIndicatorTimer) {
-        clearTimeout(cacheIndicatorTimer);
-        cacheIndicatorTimer = null;
-      }
-
-      el.className = 'cache-indicator ' + state;
-      textEl.textContent = text || '';
-
-      if (state === 'updated') {
-        cacheIndicatorTimer = setTimeout(() => {
-          el.className = 'cache-indicator instant';
-          textEl.textContent = 'Instan';
-        }, 2000);
-      }
-    }
-
-    // ============================================================
-    //   FORM STATE PERSISTENCE
-    // ============================================================
-    function savePesertaFormState() {
-      const form = document.getElementById('formPesertaDinamis');
-      if (!form) return;
-
-      const formData = new FormData(form);
-      const data = {};
-
-      formData.forEach((v, k) => {
-        if (v instanceof File) return;
-        data[k] = v;
-      });
-
-      try { localStorage.setItem(FORM_STATE_KEY, JSON.stringify(data)); }
-      catch (e) { /* quota */ }
-    }
-
-    function restorePesertaFormState() {
-      let saved = null;
-      try { saved = localStorage.getItem(FORM_STATE_KEY); }
-      catch (e) { /* silent */ }
-      if (!saved) return;
-
-      try {
-        const data = JSON.parse(saved);
-        const form = document.getElementById('formPesertaDinamis');
-        if (!form) return;
-
-        Object.keys(data).forEach(key => {
-          const fields = form.querySelectorAll(`[name="${key}"]`);
-          if (!fields.length) return;
-
-          fields.forEach(field => {
-            if (field.type === 'radio') {
-              if (field.value === data[key]) field.checked = true;
-            } else if (field.type === 'file') {
-              // Skip file restore
-            } else {
-              field.value = data[key];
-            }
-          });
-        });
-
-        const utusanSelect = form.querySelector('select[name="utusan"]');
-        if (utusanSelect) utusanSelect.dispatchEvent(new Event('change'));
-      } catch (e) { /* silent */ }
-    }
-
-    function clearPesertaFormState() {
-      try { localStorage.removeItem(FORM_STATE_KEY); }
-      catch (e) { /* silent */ }
-    }
-
-    // ============================================================
-    //   QR GENERATION
-    // ============================================================
-    function generateQR(pesertaId) {
-      const container = document.getElementById('qrCodeContainer');
-      if (!container) return;
-
-      container.innerHTML = '';
-
-      if (!pesertaId) {
-        container.innerHTML = '<div class="text-muted small text-center p-3">ID tidak tersedia</div>';
-        return;
-      }
-
-      if (typeof qrcode !== 'function') {
-        container.innerHTML = '<div class="text-muted small text-center p-3">QR library tidak tersedia</div>';
-        return;
-      }
-
-      try {
-        const qr = qrcode(0, 'M');
-        qr.addData(`peserta_id=${pesertaId}`);
-        qr.make();
-
-        const moduleCount = qr.getModuleCount();
-        const cellSize = 10;
-        const margin = 20;
-        const qrSize = moduleCount * cellSize;
-        const canvasSize = qrSize + (margin * 2);
-
-        const canvas = document.createElement('canvas');
-        canvas.width = canvasSize;
-        canvas.height = canvasSize;
-        const ctx = canvas.getContext('2d');
-
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvasSize, canvasSize);
-
-        for (let row = 0; row < moduleCount; row++) {
-          for (let col = 0; col < moduleCount; col++) {
-            if (qr.isDark(row, col)) {
-              ctx.fillStyle = '#000000';
-              ctx.fillRect(
-                margin + col * cellSize,
-                margin + row * cellSize,
-                cellSize,
-                cellSize
-              );
-            }
-          }
-        }
-
-        const logoSize = 70;
-        const logoX = (canvasSize - logoSize) / 2;
-        const logoY = (canvasSize - logoSize) / 2;
-
-        const logoImg = new Image();
-        logoImg.src = `${BASE_PATH}LOGOANSOR.webp`;
-        logoImg.onload = function () {
-          try { ctx.drawImage(logoImg, logoX, logoY, logoSize, logoSize); }
-          catch (e) { /* silent */ }
-        };
-
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 8;
-        ctx.strokeRect(0, 0, canvasSize, canvasSize);
-
-        container.appendChild(canvas);
-      } catch (err) {
-        console.error('[PesertaView] QR generate error:', err);
-        container.innerHTML = '<div class="text-muted small text-center p-3">QR error</div>';
-      }
-    }
-
-    // ============================================================
-    //   ANGKTAN PKD HELPERS
-    //   🔧 FIX: normalisasi & refresh dropdown tanpa rebuild form
-    // ============================================================
-    function normalizeAngkatanList(raw) {
-      let list = Array.isArray(raw) ? raw : (raw?.data || []);
-      return list
-        .filter(a => a && (a.nama || a.id))
-        .map(a => ({
-          id: a.id ?? null,
-          nama: String(a.nama ?? '').trim(),
-          tahun: a.tahun ?? null,
-          aktif: a.aktif ?? 1,
-        }))
-        .filter(a => a.nama !== '')
-        .sort((x, y) => x.nama.localeCompare(y.nama, 'id'));
-    }
-
-    /**
-     * 🔧 FIX: Re-render <select name="lokasi_pkd"> tanpa rebuild seluruh form.
-     * Dipanggil setiap kali angkatanPKDList berubah (cache network update).
-     * Menjaga nilai yang sudah dipilih user & auto-save state.
-     */
-    function refreshAngkatanDropdown() {
-      const select = document.getElementById('input_lokasi_pkd');
-      if (!select) return;
-
-      // Jika field dikelola backend (ada di formStructure), jangan disentuh
-      const hasAngkatanField = formStructure.some(f => f.id === 'lokasi_pkd');
-      if (hasAngkatanField) return;
-
-      // Simpan nilai saat ini dari DOM & state
-      const currentValue = select.value;
-
-      const placeholder = '<option value="">-- Pilih Angkatan --</option>';
-
-      let optionsHtml;
-      if (!Array.isArray(angkatanPKDList) || angkatanPKDList.length === 0) {
-        optionsHtml = '<option value="" disabled>Belum ada angkatan aktif — hubungi admin</option>';
-      } else {
-        optionsHtml = angkatanPKDList.map(a => {
-          const nama = escapeHtml(a.nama || '');
-          const tahun = a.tahun ? ` (${escapeHtml(String(a.tahun))})` : '';
-          const selected = (currentValue === a.nama) ? ' selected' : '';
-          return `<option value="${nama}"${selected}>${nama}${tahun}</option>`;
-        }).join('');
-      }
-
-      select.innerHTML = placeholder + optionsHtml;
-
-      // Restore value jika masih ada di list baru
-      if (currentValue && angkatanPKDList.some(a => a.nama === currentValue)) {
-        select.value = currentValue;
-      } else {
-        select.value = '';
-      }
-
-      // Sinkronkan state auto-save
-      savePesertaFormState();
-    }
-
-    // ============================================================
-    //   BUILD FORM
-    // ============================================================
-    function buildForm(container) {
-      if (!Array.isArray(formStructure) || formStructure.length === 0) {
-        formStructure = getDefaultFormFields();
-      }
-
-      function getRequiredAttr(field) { return field.required ? 'required' : ''; }
-      function getRequiredAsterisk(field) {
-        return field.required ? ' <span class="text-danger" aria-label="wajib diisi">*</span>' : '';
-      }
-
-      let html = `
-        <div class="admin-contact">
-          <h6><i class="bi bi-telephone-fill me-2" aria-hidden="true"></i>Konfirmasi Administrasi ke Panitia Lokal</h6>
-          <p class="mb-1">Sebelum mengisi formulir, silakan hubungi panitia untuk memastikan kelengkapan administrasi.</p>
-          <a href="https://wa.me/6283866675521?text=Halo%20Panitia%20PKD%2C%20saya%20ingin%20konfirmasi%20administrasi%20peserta."
-             target="_blank" rel="noopener noreferrer"
-             class="btn btn-success btn-sm rounded-pill mt-2 whatsapp-btn">
-            <i class="bi bi-whatsapp me-1" aria-hidden="true"></i> Hubungi Admin Instruktur (0838-6667-5521)
-          </a>
-          <p class="small text-muted mt-2 mb-0">Nomor kontak sesuai flyer resmi PKD GP Ansor Bantul.</p>
-        </div>
-        <form id="formPesertaDinamis" autocomplete="off" novalidate>
-      `;
-
-      formStructure.forEach(field => {
-        const labelHtml = `<label class="form-label fw-bold" for="input_${field.id}">${escapeHtml(field.label)}${getRequiredAsterisk(field)}</label>`;
-        const req = getRequiredAttr(field);
-
-        if (field.id === 'foto') {
-          html += `
-            <div class="mb-3">
-              ${labelHtml}
-              <div class="input-group">
-                <input type="file" class="form-control" name="${field.id}" accept="image/*" id="input_${field.id}" ${req}>
-                <button class="btn btn-outline-secondary" type="button" onclick="openCamera('${field.id}')" title="Ambil dari Kamera" aria-label="Ambil foto dari kamera">
-                  <i class="bi bi-camera-video-fill" aria-hidden="true"></i>
-                </button>
-              </div>
-              <span class="form-text small text-muted"><i class="bi bi-camera me-1" aria-hidden="true"></i>Upload file atau gunakan tombol kamera di samping.</span>
-              <img id="preview_${field.id}" src="#" alt="Preview" style="max-width: 200px; display: none;" class="mt-2 rounded border">
-            </div>
-          `;
-        } else if (field.id === 'surat_rekomendasi') {
-          html += `
-            <div class="mb-3">
-              ${labelHtml}
-              <div class="template-card mb-3">
-                <div class="d-flex flex-wrap align-items-center justify-content-between">
-                  <div>
-                    <h6 class="fw-semibold mb-1"><i class="bi bi-file-earmark-word me-1" aria-hidden="true"></i>Download Template Surat Rekomendasi</h6>
-                    <p class="small text-muted mb-0"><strong>Pilih salah satu template</strong> lengkapi, cetak, lalu scan/upload.</p>
-                  </div>
-                  <div class="d-flex gap-2 flex-wrap mt-2 mt-sm-0">
-                    <a href="${BASE_PATH}Surat%20Rekomendasi%20PAC.docx" class="btn btn-outline-primary btn-sm rounded-pill" download>
-                      <i class="bi bi-file-earmark-word me-1" aria-hidden="true"></i> Template PAC
-                    </a>
-                    <a href="${BASE_PATH}Surat%20Rekomendasi%20Masjid.docx" class="btn btn-outline-primary btn-sm rounded-pill" download>
-                      <i class="bi bi-file-earmark-word me-1" aria-hidden="true"></i> Template Masjid
-                    </a>
-                  </div>
-                </div>
-              </div>
-              <div class="input-group">
-                <input type="file" class="form-control" name="${field.id}" accept=".pdf,image/*" id="input_${field.id}" ${req}>
-                <button class="btn btn-outline-secondary" type="button" onclick="openCamera('${field.id}')" title="Ambil dari Kamera" aria-label="Ambil dari kamera">
-                  <i class="bi bi-camera-video-fill" aria-hidden="true"></i>
-                </button>
-              </div>
-              <span class="form-text small text-muted"><i class="bi bi-camera me-1" aria-hidden="true"></i>Upload file hasil scan atau gunakan tombol kamera di samping untuk memotret langsung.</span>
-              <div id="preview_${field.id}" class="mt-2 small text-muted"></div>
-            </div>
-          `;
-        } else if (field.type === 'textarea') {
-          html += `
-            <div class="mb-3">
-              ${labelHtml}
-              <textarea class="form-control" name="${field.id}" id="input_${field.id}" rows="3" placeholder="Masukkan jawaban Anda..." ${req}></textarea>
-            </div>
-          `;
-        } else if (field.type === 'radio') {
-          const options = (field.options || '').split(',').map(s => s.trim()).filter(s => s);
-          html += `<div class="mb-3">${labelHtml}<div class="radio-group" role="radiogroup" aria-label="${escapeHtml(field.label)}">`;
-          options.forEach((opt, idx) => {
-            const inputId = `${field.id}_${idx}`;
-            html += `
-              <div class="form-check form-check-inline">
-                <input class="form-check-input" type="radio" name="${field.id}" value="${escapeHtml(opt)}" id="${inputId}" ${req}>
-                <label class="form-check-label" for="${inputId}">${escapeHtml(opt)}</label>
-              </div>
-            `;
-          });
-          html += `</div></div>`;
-        } else if (field.type === 'select') {
-          const options = (field.options || '').split(',').map(s => s.trim()).filter(s => s);
-          html += `<div class="mb-3">${labelHtml}<select class="form-select" name="${field.id}" id="input_${field.id}" ${req}>`;
-          html += `<option value="">-- Pilih --</option>`;
-          options.forEach(opt => {
-            html += `<option value="${escapeHtml(opt)}">${escapeHtml(opt)}</option>`;
-          });
-          html += `</select>`;
-
-          if (field.id === 'utusan') {
-            html += `
-              <div id="utusanLuarContainer" style="display: none; margin-top: 8px;">
-                <label class="form-label fw-bold" for="utusan_luar_input">Tulis Asal (Lainnya)</label>
-                <input type="text" class="form-control" id="utusan_luar_input" name="utusan_luar" placeholder="Contoh: PC Sleman, Luar DIY, Masjid Al-Ikhlas, Mushola dll">
-              </div>
-            `;
-          }
-          html += `</div>`;
-        } else {
-          html += `
-            <div class="mb-3">
-              ${labelHtml}
-              <input type="text" class="form-control" name="${field.id}" id="input_${field.id}" placeholder="Masukkan ${escapeHtml(field.label)}" ${req}>
-            </div>
-          `;
-        }
-      });
-
-      // 🔧 FIX: Angkatan PKD field dengan fallback UI saat list kosong
-      const hasAngkatanField = formStructure.some(f => f.id === 'lokasi_pkd');
-      if (!hasAngkatanField) {
-        const optionsHtml = angkatanPKDList.length
-          ? angkatanPKDList.map(a => {
-              const nama = escapeHtml(a.nama || '');
-              const tahun = a.tahun ? ` (${escapeHtml(String(a.tahun))})` : '';
-              return `<option value="${nama}">${nama}${tahun}</option>`;
-            }).join('')
-          : '<option value="" disabled>Belum ada angkatan aktif — hubungi admin</option>';
-
-        const emptyWarning = angkatanPKDList.length === 0
-          ? '<span class="text-danger d-block mt-1"><i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>Daftar angkatan belum termuat. Coba muat ulang halaman.</span>'
-          : '';
-
-        html += `
-          <div class="mb-3">
-            <label class="form-label fw-bold" for="input_lokasi_pkd">
-              Angkatan PKD <span class="text-danger" aria-label="wajib diisi">*</span>
-            </label>
-            <select class="form-select" name="lokasi_pkd" id="input_lokasi_pkd" required>
-              <option value="">-- Pilih Angkatan --</option>
-              ${optionsHtml}
-            </select>
-            <div class="form-text small text-muted">
-              <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
-              Angkatan PKD menentukan lokasi & periode pelatihan Anda.
-              ${emptyWarning}
-            </div>
-          </div>
-        `;
-      }
-
-      // Signature
-      html += `
-          <div class="mb-3">
-            <label class="form-label fw-bold">✍️ Tanda Tangan Digital <span class="text-danger">*</span></label>
-            <div class="signature-wrapper">
-              <div class="signature-area" id="signatureAreaContainer" tabindex="0">
-                <canvas id="signatureCanvas" aria-label="Area tanda tangan"></canvas>
-                <div class="signature-hint"><i class="bi bi-pencil me-2" aria-hidden="true"></i>Tanda tangan di sini</div>
-              </div>
-              <div class="mt-2 d-flex gap-2 flex-wrap align-items-center">
-                <button type="button" class="btn btn-outline-secondary btn-sm" id="clearSignature">
-                  <i class="bi bi-eraser me-1" aria-hidden="true"></i> Hapus Semua
-                </button>
-                <button type="button" class="btn btn-outline-primary btn-sm" id="undoSignature">
-                  <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i> Undo
-                </button>
-                <small class="text-muted ms-1">Gunakan mouse atau jari.</small>
-              </div>
-            </div>
-          </div>
-          <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill">
-            <i class="bi bi-send me-2" aria-hidden="true"></i>Kirim Data Peserta
-          </button>
-        </form>
-
-        <div id="qrResult" style="display: none;">
-          <h5 class="mt-4 mb-3 fw-bold text-center">
-            <i class="bi bi-person-vcard me-2" aria-hidden="true"></i>Kartu ID Digital
-          </h5>
-
-          <div class="id-card-wrapper">
-            <div id="idCard" class="id-card">
-              <div class="header">
-                <img src="${BASE_PATH}LOGOANSOR.webp" alt="Ansor">
-                <h5>PKD GP Ansor <small>Kabupaten Bantul</small></h5>
-              </div>
-              <div class="body">
-                <div class="qr-area" id="qrCodeContainer"></div>
-                <div class="data-area">
-                  <div>
-                    <span class="label">ID Peserta</span>
-                    <div class="value" id="pesertaIdDisplay">-</div>
-                  </div>
-                  <div>
-                    <span class="label">Nama Lengkap</span>
-                    <div class="value" id="idCardNama">-</div>
-                  </div>
-                  <div>
-                    <span class="label">Alamat</span>
-                    <div class="value" id="idCardAlamat" style="font-weight:400;">-</div>
-                  </div>
-                </div>
-              </div>
-              <div class="footer">Password Login: <span>No HP Terdaftar</span></div>
-            </div>
-          </div>
-
-          <div class="d-flex justify-content-center gap-2 mt-3 flex-wrap">
-            <button class="btn btn-primary rounded-pill px-4" id="downloadIdCardBtn">
-              <i class="bi bi-download me-1" aria-hidden="true"></i> Unduh Kartu ID (PNG)
-            </button>
-            <button class="btn btn-outline-secondary rounded-pill px-4" onclick="window.print()">
-              <i class="bi bi-printer me-1" aria-hidden="true"></i> Cetak
-            </button>
-          </div>
-
-          <div class="alert alert-info mt-3 small text-center rounded-4 border-0 shadow-sm bg-light">
-            <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
-            Data Anda sedang diverifikasi oleh admin. QR Code ini akan aktif setelah disetujui.
-          </div>
-        </div>
-      `;
-
-      container.innerHTML = html;
-      container.setAttribute('aria-busy', 'false');
-      container.classList.add('fade-up');
-
-      // File previews
-      document.querySelectorAll('#formPesertaDinamis input[type="file"]').forEach(input => {
-        input.addEventListener('change', function (e) {
-          const file = e.target.files[0];
-          const previewId = `preview_${this.name}`;
-          const previewEl = document.getElementById(previewId);
-          if (!previewEl) return;
-
-          if (file) {
-            if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
-              showToast(`Ukuran file maksimal ${MAX_FILE_SIZE_MB} MB`, 'error');
-              this.value = '';
-              previewEl.innerHTML = '';
-              if (previewEl.tagName === 'IMG') previewEl.style.display = 'none';
-              return;
-            }
-
-            const reader = new FileReader();
-            reader.onload = function (ev) {
-              if (this.name === 'foto' && previewEl.tagName === 'IMG') {
-                previewEl.src = ev.target.result;
-                previewEl.style.display = 'block';
-              } else if (previewEl.tagName !== 'IMG') {
-                previewEl.innerHTML = `File dipilih: ${escapeHtml(file.name)} (${(file.size / 1024).toFixed(2)} KB)`;
-              }
-            }.bind(this);
-            reader.readAsDataURL(file);
-          } else {
-            if (previewEl.tagName === 'IMG') {
-              previewEl.style.display = 'none';
-            } else {
-              previewEl.innerHTML = '';
-            }
-          }
-        });
-      });
-
-      // Signature Pad
-      initSignaturePad();
-
-      // Utusan "Lainnya" toggle
-      const utusanSelect = document.querySelector('select[name="utusan"]');
-      const luarContainer = document.getElementById('utusanLuarContainer');
-      if (utusanSelect && luarContainer) {
-        utusanSelect.addEventListener('change', function () {
-          if (this.value === 'Lainnya') {
-            luarContainer.style.display = 'block';
-          } else {
-            luarContainer.style.display = 'none';
-            const inputLuar = document.querySelector('input[name="utusan_luar"]');
-            if (inputLuar) inputLuar.value = '';
-          }
-        });
-      }
-
-      // Auto-save on input
-      document.querySelectorAll('#formPesertaDinamis input:not([type="file"]), #formPesertaDinamis textarea, #formPesertaDinamis select')
-        .forEach(el => {
-          el.addEventListener('input', savePesertaFormState);
-          el.addEventListener('change', savePesertaFormState);
-        });
-
-      restorePesertaFormState();
-
-      document.getElementById('formPesertaDinamis')
-        ?.addEventListener('submit', submitPesertaForm);
-    }
-
-    // ============================================================
-    //   SIGNATURE PAD
-    // ============================================================
-    function initSignaturePad() {
-      const canvas = document.getElementById('signatureCanvas');
-      const containerSignature = document.getElementById('signatureAreaContainer');
-      if (!canvas || !containerSignature) return;
-
-      if (typeof SignaturePad === 'undefined') {
-        showToast('Library tanda tangan belum siap. Refresh halaman.', 'warning');
-        return;
-      }
-
-      if (sigPad) {
-        try { sigPad.off(); }
-        catch (e) { /* silent */ }
-        sigPad = null;
-      }
-
-      function resizeCanvas() {
-        const ratio = Math.max(window.devicePixelRatio || 1, 1);
-        const rect = canvas.parentElement.getBoundingClientRect();
-        const w = Math.max(rect.width - 16, 280);
-        const h = 160;
-
-        canvas.width = w * ratio;
-        canvas.height = h * ratio;
-        canvas.style.width = w + 'px';
-        canvas.style.height = h + 'px';
-
-        const ctx = canvas.getContext('2d');
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.scale(ratio, ratio);
-      }
-
-      resizeCanvas();
-
-      sigPad = new SignaturePad(canvas, {
-        backgroundColor: 'rgb(255,255,255)',
-        penColor: 'rgb(0,0,0)',
-        minWidth: 0.5,
-        maxWidth: 3.5,
-        velocityFilterWeight: 0.7,
-        throttle: 16,
-      });
-
-      sigPad.addEventListener('beginStroke', () => {
-        containerSignature.classList.add('drawing');
-      });
-      sigPad.addEventListener('endStroke', () => {
-        if (sigPad.isEmpty()) {
-          containerSignature.classList.remove('drawing');
-        }
-        savePesertaFormState();
-      });
-
-      document.getElementById('clearSignature')?.addEventListener('click', () => {
-        sigPad.clear();
-        containerSignature.classList.remove('drawing');
-        savePesertaFormState();
-      });
-
-      document.getElementById('undoSignature')?.addEventListener('click', () => {
-        const data = sigPad.toData();
-        if (data && data.length > 0) {
-          data.pop();
-          sigPad.fromData(data);
-          if (sigPad.isEmpty()) {
-            containerSignature.classList.remove('drawing');
-          }
-          savePesertaFormState();
-        }
-      });
-
-      window.removeEventListener('resize', window._pesertaResizeHandler);
-      window._pesertaResizeHandler = () => {
-        clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => {
-          if (!sigPad) return;
-          const data = sigPad.toData();
-          const isEmpty = sigPad.isEmpty();
-
-          resizeCanvas();
-          sigPad.clear();
-          if (!isEmpty && data.length) {
-            try { sigPad.fromData(data); }
-            catch (e) { /* silent */ }
-          }
-        }, 200);
-      };
-      window.addEventListener('resize', window._pesertaResizeHandler);
-    }
-
-    // ============================================================
-    //   CAMERA
-    // ============================================================
-    window.openCamera = async function (targetId) {
-      if (cameraActive) return;
-      currentCameraTarget = targetId;
-
-      const modalEl = document.getElementById('cameraModal');
-      const video = document.getElementById('cameraVideo');
-      const title = document.getElementById('cameraModalTitle');
-
-      if (title) {
-        title.innerText = targetId === 'foto'
-          ? 'Ambil Foto Diri'
-          : 'Ambil Foto / Scan Surat Rekomendasi';
-      }
-
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' }
-        });
-        cameraStream = stream;
-        if (video) {
-          video.srcObject = stream;
-          video.play();
-        }
-        cameraActive = true;
-        if (modalEl) {
-          const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-          modal.show();
-        }
-      } catch (err) {
-        showToast('Gagal mengakses kamera: ' + err.message, 'error');
-      }
+    const state = {
+      bootstrapData: null,
+      formSettings: [],
+      angkatanList: [],
+      fotoDataURL: null,
+      fotoFileName: null,
+      suratDataURL: null,
+      suratFileName: null,
+      isSubmitting: false,
+      isReady: false,
+      lastAngkatan: '',       // preserve angkatan saat reset
+      lastSubmitted: null,    // payload + id setelah submit
     };
 
-    document.getElementById('capturePhotoBtn')?.addEventListener('click', function () {
-      const video = document.getElementById('cameraVideo');
-      if (!video) return;
-
-      const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(video, 0, 0);
-
-      canvas.toBlob(function (blob) {
-        if (!blob) return;
-        const file = new File(
-          [blob],
-          `capture_${currentCameraTarget}_${Date.now()}.jpg`,
-          { type: 'image/jpeg' }
-        );
-
-        const input = document.getElementById(`input_${currentCameraTarget}`);
-        if (!input) return;
-
-        try {
-          const dataTransfer = new DataTransfer();
-          dataTransfer.items.add(file);
-          input.files = dataTransfer.files;
-          input.dispatchEvent(new Event('change'));
-        } catch (e) {
-          console.warn('[Camera] DataTransfer not supported:', e);
+    // ============================================================
+    //   CACHE — Strategi A (SWR)
+    // ============================================================
+    const bootstrapCache = createPublicCache({
+      cacheKey: 'peserta_public_bootstrap',
+      action: 'getPublicBootstrap',
+      params: {},
+      ttlMs: 10 * 60 * 1000,
+      maxAgeMs: 60 * 60 * 1000,
+      verbose: true,
+      autoBackgroundRefresh: true,
+      enableCrossTab: true,
+      render: (data, meta) => {
+        if (!data) return;
+        state.bootstrapData = data;
+        applyBootstrapData(data, {
+          silent: meta.source !== 'cache',
+          source: meta.source,
+        });
+        hideSkeleton();
+      },
+      onChange: (data) => {
+        state.bootstrapData = data;
+        applyBootstrapData(data, { silent: true, source: 'onChange' });
+      },
+      onError: (err) => {
+        console.warn('[Peserta] Bootstrap error:', err.message);
+        const hasCache = !!(bootstrapCache && bootstrapCache.readCache());
+        if (!hasCache) {
+          hideSkeleton();
+          showToast('Gagal memuat data. Periksa koneksi dan coba refresh.', 'error');
         }
-
-        const modalEl = document.getElementById('cameraModal');
-        if (modalEl) {
-          const modal = bootstrap.Modal.getInstance(modalEl);
-          if (modal) modal.hide();
-        }
-        closeCamera();
-      }, 'image/jpeg', 0.8);
+      },
     });
 
-    function closeCamera() {
-      if (cameraStream) {
-        cameraStream.getTracks().forEach(track => track.stop());
-        cameraStream = null;
+    // ============================================================
+    //   SKELETON
+    // ============================================================
+    function showSkeleton() { document.body.classList.add('show-skeleton'); }
+    function hideSkeleton() { document.body.classList.remove('show-skeleton'); }
+
+    // ============================================================
+    //   APPLY BOOTSTRAP DATA
+    // ============================================================
+    function applyBootstrapData(data, opts = {}) {
+      const silent = !!opts.silent;
+
+      // Cek login mode / closed
+      const loginMode = data.loginMode || {};
+      const isClosed = String(loginMode.mode || '').toLowerCase() === 'closed';
+      if (isClosed) {
+        document.getElementById('formContainer').style.display = 'none';
+        document.getElementById('successContainer').style.display = 'none';
+        document.getElementById('closedNotice').style.display = 'block';
+        state.isReady = true;
+        return;
       }
-      cameraActive = false;
-      const video = document.getElementById('cameraVideo');
-      if (video) video.srcObject = null;
+
+      state.formSettings = resolveFormSettings(data.formSettings);
+      state.angkatanList = Array.isArray(data.angkatanPKDList) ? data.angkatanPKDList : [];
+
+      renderAngkatan();
+      if (!state.isReady || silent) renderFields();
+
+      document.getElementById('closedNotice').style.display = 'none';
+      document.getElementById('successContainer').style.display = 'none';
+      document.getElementById('formContainer').style.display = 'block';
+
+      state.isReady = true;
     }
 
-    document.getElementById('cameraModal')?.addEventListener('hidden.bs.modal', function () {
-      closeCamera();
-    });
+    function resolveFormSettings(raw) {
+      if (!Array.isArray(raw) || raw.length === 0) {
+        return DEFAULT_FORM_SETTINGS.slice();
+      }
+      const result = raw.filter(f => f && f.field && f.enabled !== false);
+      if (!result.some(f => f.field === 'nama_lengkap')) {
+        result.unshift({ field: 'nama_lengkap', label: 'Nama Lengkap', required: true, enabled: true });
+      }
+      return result;
+    }
+
+    function getInputType(field) {
+      const f = String(field).toLowerCase();
+      if (f === 'tempat_tgl_lahir') return 'text';
+      if (f.includes('email')) return 'email';
+      if (f === 'no_hp' || f.includes('hp') || f.includes('telp') || f.includes('phone') || f.includes('wa')) return 'tel';
+      if (f === 'alamat' || f.includes('pengalaman') || f === 'catatan' || f.includes('keterangan')) return 'textarea';
+      if (f.includes('tgl') || f.includes('tanggal') || f.includes('deadline')) return 'date';
+      if (f.includes('url') || f.includes('link')) return 'url';
+      return 'text';
+    }
+
+    function getInputPlaceholder(field) {
+      const map = {
+        'nama_lengkap': 'Nama sesuai KTP',
+        'tempat_tgl_lahir': 'Contoh: Bantul, 15 Januari 2000',
+        'no_hp': '08xxxxxxxxxx',
+        'email': 'nama@email.com',
+        'alamat': 'Alamat lengkap (dusun, RT/RW, kelurahan, kecamatan)',
+        'pendidikan_terakhir': 'Contoh: SMA / S1',
+        'pekerjaan': 'Contoh: Mahasiswa / Swasta',
+        'utusan': 'Contoh: PAC Bantul / PC Sleman',
+        'pengalaman_organisasi': 'Contoh: IPNU, Banser, dll.',
+      };
+      return map[field] || '';
+    }
 
     // ============================================================
-    //   SUBMIT FORM
+    //   RENDER ANGKATAN
     // ============================================================
-    async function submitPesertaForm(e) {
-      e.preventDefault();
+    function renderAngkatan() {
+      const container = document.getElementById('angkatanContainer');
+      if (!container) return;
 
-      const form = document.getElementById('formPesertaDinamis');
-      if (!form) return;
+      if (state.angkatanList.length === 0) {
+        container.innerHTML = `
+          <div class="alert alert-warning mb-0" style="border-radius: 12px;">
+            <i class="bi bi-exclamation-triangle-fill me-1"></i>
+            Belum ada angkatan terdaftar. Silakan isi <strong>Utusan / Asal</strong> pada bagian Data Diri.
+          </div>
+        `;
+        return;
+      }
 
-      const formData = new FormData(form);
-      const data = { action: 'submitPeserta', custom_data: {} };
+      const options = state.angkatanList.map(a => {
+        const nama = escapeHtml(a.nama || '');
+        const tahun = a.tahun ? ` (${a.tahun})` : '';
+        const selected = state.lastAngkatan && state.lastAngkatan === a.nama ? 'selected' : '';
+        return `<option value="${escapeHtml(a.nama || '')}" ${selected}>${nama}${tahun}</option>`;
+      }).join('');
 
-      // Required validation
-      const missingFields = [];
-      formStructure.forEach(field => {
-        if (field.required) {
-          const val = formData.get(field.id);
-          const isFile = field.type === 'file';
-          let isEmpty = true;
+      container.innerHTML = `
+        <label class="form-label" for="angkatanSelect">
+          Angkatan <span class="req">*</span>
+        </label>
+        <select class="form-select" id="angkatanSelect" required>
+          <option value="">— Pilih Angkatan —</option>
+          ${options}
+        </select>
+        <div class="form-text">Pilih angkatan PKD yang akan Anda ikuti.</div>
+      `;
+    }
 
-          if (isFile) {
-            const fileInput = document.getElementById(`input_${field.id}`);
-            isEmpty = !fileInput || !fileInput.files.length;
-          } else {
-            isEmpty = !val || String(val).trim() === '';
-          }
+    // ============================================================
+    //   RENDER FIELDS
+    // ============================================================
+    function renderFields() {
+      const container = document.getElementById('fieldsContainer');
+      if (!container) return;
 
-          if (isEmpty) missingFields.push(field.label);
-        }
+      const existingValues = {};
+      state.formSettings.forEach(f => {
+        const el = document.getElementById('field_' + f.field);
+        if (el) existingValues[f.field] = el.value;
       });
 
-      const hasAngkatanField = formStructure.some(f => f.id === 'lokasi_pkd');
-      if (!hasAngkatanField) {
-        const angkatanVal = formData.get('lokasi_pkd');
-        if (!angkatanVal || String(angkatanVal).trim() === '') {
-          missingFields.push('Angkatan PKD');
-        }
-      }
+      let html = '';
+      state.formSettings.forEach(f => {
+        const fieldId = 'field_' + f.field;
+        const label = escapeHtml(f.label || f.field);
+        const required = f.required === true;
+        const reqMark = required ? '<span class="req">*</span>' : '';
+        const type = getInputType(f.field);
+        const placeholder = escapeHtml(getInputPlaceholder(f.field));
+        const oldValue = escapeHtml(existingValues[f.field] || '');
+        const requiredAttr = required ? 'required' : '';
 
-      if (missingFields.length > 0) {
-        showToast('Harap isi: ' + missingFields.join(', '), 'error');
-        return;
-      }
-
-      const fotoFile = formData.get('foto');
-      if (fotoFile && fotoFile.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
-        showToast(`Ukuran foto maksimal ${MAX_FILE_SIZE_MB} MB`, 'error');
-        return;
-      }
-      const suratFile = formData.get('surat_rekomendasi');
-      if (suratFile && suratFile.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
-        showToast(`Ukuran surat rekomendasi maksimal ${MAX_FILE_SIZE_MB} MB`, 'error');
-        return;
-      }
-
-      if (!sigPad || sigPad.isEmpty()) {
-        showToast('Tanda tangan digital wajib diisi', 'warning');
-        const sigArea = document.getElementById('signatureAreaContainer');
-        sigArea?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        return;
-      }
-
-      const submitBtn = form.querySelector('button[type="submit"]');
-      const originalBtnHtml = submitBtn ? submitBtn.innerHTML : '';
-
-      document.querySelectorAll('#formPesertaDinamis input, #formPesertaDinamis textarea, #formPesertaDinamis select')
-        .forEach(el => el.disabled = true);
-
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Mengirim...';
-      }
-
-      try {
-        if (fotoFile && fotoFile.size > 0) {
-          data.foto = await fileToBase64(fotoFile);
-        }
-        if (suratFile && suratFile.size > 0) {
-          data.surat_rekomendasi = await fileToBase64(suratFile);
-        }
-
-        data.tanda_tangan = sigPad.toDataURL('image/jpeg', 0.2);
-
-        const coreFields = [
-          'nama_lengkap', 'tempat_tgl_lahir', 'pekerjaan',
-          'pendidikan_terakhir', 'alamat', 'no_hp', 'email',
-          'utusan', 'pengalaman_organisasi', 'status', 'tanggal', 'catatan'
-        ];
-
-        formStructure.forEach(field => {
-          const val = formData.get(field.id);
-          if (field.type === 'file') return;
-
-          if (coreFields.includes(field.id)) {
-            data[field.id] = val || '';
-          } else {
-            data.custom_data[field.id] = val || '';
-          }
-        });
-
-        const angkatanVal = formData.get('lokasi_pkd');
-        if (angkatanVal) data.lokasi_pkd = String(angkatanVal).trim();
-
-        if (data.utusan === 'Lainnya') {
-          const luarValue = formData.get('utusan_luar');
-          const luarInput = typeof luarValue === 'string' ? luarValue.trim() : '';
-          data.utusan = luarInput ? `Lainnya - ${luarInput}` : 'Lainnya (tidak diisi)';
-        }
-        delete data.utusan_luar;
-
-        const result = await submitPeserta(data);
-        console.log('[DEBUG] Submit response:', result);
-
-        if (!result || !result.success) {
-          throw new Error((result && result.error) || 'Gagal mengirim');
-        }
-
-        const newId = result.id
-          || (result.data && result.data.id)
-          || (result.data && result.data.pesertaId)
-          || null;
-
-        if (!newId) {
-          console.warn('[PesertaView] ID tidak ditemukan di response:', result);
-        }
-
-        showToast('✅ Data peserta berhasil dikirim!', 'success');
-
-        const qrResult = document.getElementById('qrResult');
-        if (qrResult) qrResult.style.display = 'block';
-
-        const idDisplay = document.getElementById('pesertaIdDisplay');
-        const nameDisplay = document.getElementById('idCardNama');
-        const alamatDisplay = document.getElementById('idCardAlamat');
-
-        if (idDisplay) {
-          idDisplay.textContent = newId ? String(newId) : 'Menunggu...';
-        }
-        if (nameDisplay) nameDisplay.textContent = data.nama_lengkap || '-';
-        if (alamatDisplay) alamatDisplay.textContent = data.alamat || '-';
-
-        if (newId) {
-          generateQR(newId);
+        let inputHtml = '';
+        if (type === 'textarea') {
+          inputHtml = `<textarea class="form-control" id="${fieldId}" name="${escapeHtml(f.field)}"
+              rows="3" placeholder="${placeholder}" ${requiredAttr}>${oldValue}</textarea>`;
         } else {
-          const qrContainer = document.getElementById('qrCodeContainer');
-          if (qrContainer) {
-            qrContainer.innerHTML = '<div class="text-muted small text-center p-3">QR akan muncul setelah admin approve</div>';
-          }
+          inputHtml = `<input type="${type}" class="form-control" id="${fieldId}" name="${escapeHtml(f.field)}"
+              placeholder="${placeholder}" ${requiredAttr} value="${oldValue}">`;
         }
 
-        form.reset();
-        document.querySelectorAll('#formPesertaDinamis img[id^="preview_"]')
-          .forEach(el => el.style.display = 'none');
-        document.querySelectorAll('#formPesertaDinamis div[id^="preview_"]')
-          .forEach(el => el.innerHTML = '');
-
-        if (sigPad) sigPad.clear();
-        document.getElementById('signatureAreaContainer')?.classList.remove('drawing');
-        clearPesertaFormState();
-
-        const utusanLuar = document.getElementById('utusanLuarContainer');
-        if (utusanLuar) utusanLuar.style.display = 'none';
-
-        qrResult?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-        bindDownloadIdCard(data.nama_lengkap);
-      } catch (err) {
-        console.error('[PesertaView] Submit error:', err);
-        showToast('❌ Gagal mengirim: ' + err.message, 'error');
-      } finally {
-        document.querySelectorAll('#formPesertaDinamis input, #formPesertaDinamis textarea, #formPesertaDinamis select')
-          .forEach(el => el.disabled = false);
-
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.innerHTML = originalBtnHtml;
-        }
-      }
-    }
-
-    // ============================================================
-    //   BIND DOWNLOAD ID CARD
-    // ============================================================
-    function bindDownloadIdCard(namaLengkap) {
-      const downloadBtn = document.getElementById('downloadIdCardBtn');
-      if (!downloadBtn) return;
-
-      downloadBtn.onclick = function () {
-        const cardElement = document.getElementById('idCard');
-        if (!cardElement) return;
-
-        if (typeof html2canvas === 'undefined') {
-          showToast('Fitur download tidak tersedia', 'error');
-          return;
-        }
-
-        const btnEl = this;
-        const original = btnEl.innerHTML;
-        btnEl.disabled = true;
-        btnEl.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Memuat...';
-
-        html2canvas(cardElement, {
-          scale: 2,
-          useCORS: true,
-          backgroundColor: '#ffffff',
-        }).then(canvasImg => {
-          const link = document.createElement('a');
-          const namaFile = (namaLengkap || 'peserta').replace(/\s+/g, '_');
-          link.download = `Kartu_ID_${namaFile}.png`;
-          link.href = canvasImg.toDataURL('image/png');
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          showToast('Kartu ID berhasil diunduh!', 'success');
-        }).catch(err => {
-          showToast('Gagal mengunduh kartu ID: ' + err.message, 'error');
-        }).finally(() => {
-          btnEl.disabled = false;
-          btnEl.innerHTML = original;
-        });
-      };
-    }
-
-    // ============================================================
-    //   RENDER SKELETON
-    // ============================================================
-    function renderSkeletonPeserta(container) {
-      if (!container) return;
-      container.setAttribute('aria-busy', 'true');
-
-      let html = `
-        <h4 class="mb-4">📝 Memuat formulir peserta…</h4>
-        <div class="glass-card" style="background: #f8fafc; padding: 1.5rem;">
-          <div class="admin-contact mb-4">
-            <div class="skeleton-box" style="height: 16px; width: 150px; margin-bottom: 6px;"></div>
-            <div class="skeleton-box" style="height: 40px; width: 250px; border-radius: 8px;"></div>
+        html += `
+          <div class="col-md-6">
+            <label class="form-label" for="${fieldId}">${label} ${reqMark}</label>
+            ${inputHtml}
           </div>
-          ${Array(7).fill(0).map(() => `
-            <div class="mb-3">
-              <div class="skeleton-box" style="height: 16px; width: 100px; margin-bottom: 6px;"></div>
-              <div class="skeleton-box" style="height: 40px; width: 100%; border-radius: 8px;"></div>
-            </div>
-          `).join('')}
-          <div class="mb-3">
-            <div class="skeleton-box" style="height: 16px; width: 100px; margin-bottom: 6px;"></div>
-            <div class="skeleton-box" style="width: 100%; max-width: 400px; height: 150px; border-radius: 16px; margin: 0 auto;"></div>
-          </div>
-          <div class="mt-4">
-            <div class="skeleton-box" style="height: 50px; width: 100%; border-radius: 50px;"></div>
-          </div>
-        </div>
-      `;
+        `;
+      });
+
       container.innerHTML = html;
     }
 
     // ============================================================
-    //   TRY BUILD FORM (setelah kedua cache ready)
-    //   🔧 FIX: tidak early-return jika form sudah dibangun —
-    //   cukup refresh dropdown angkatan agar data baru masuk.
+    //   FILE INPUTS
     // ============================================================
-    let formBuilt = false;
-    let formBuildScheduled = false;
+    function setupFileInputs() {
+      const fotoInput = document.getElementById('fotoInput');
+      const fotoBox = document.getElementById('fotoBox');
+      const fotoName = document.getElementById('fotoName');
 
-    function tryBuildForm() {
-      if (!formStructure.length) return;
+      fotoInput?.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) {
+          state.fotoDataURL = null; state.fotoFileName = null;
+          fotoBox?.classList.remove('has-file');
+          if (fotoName) fotoName.style.display = 'none';
+          return;
+        }
+        if (!validateImageFile(file)) { e.target.value = ''; return; }
+        try {
+          state.fotoDataURL = await fileToDataURL(file);
+          state.fotoFileName = file.name;
+          fotoBox?.classList.add('has-file');
+          if (fotoName) { fotoName.textContent = '✓ ' + file.name; fotoName.style.display = 'block'; }
+        } catch (err) {
+          showToast('Gagal memproses file foto.', 'error');
+          e.target.value = '';
+          state.fotoDataURL = null;
+        }
+      });
 
-      const container = document.getElementById('pesertaFormContainer');
-      if (!container) return;
+      const suratInput = document.getElementById('suratInput');
+      const suratBox = document.getElementById('suratBox');
+      const suratName = document.getElementById('suratName');
 
-      if (!formBuilt) {
-        formBuilt = true;
-        buildForm(container);
-        return;
+      suratInput?.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) {
+          state.suratDataURL = null; state.suratFileName = null;
+          suratBox?.classList.remove('has-file');
+          if (suratName) suratName.style.display = 'none';
+          return;
+        }
+        if (!validateSuratFile(file)) { e.target.value = ''; return; }
+        try {
+          state.suratDataURL = await fileToDataURL(file);
+          state.suratFileName = file.name;
+          suratBox?.classList.add('has-file');
+          if (suratName) { suratName.textContent = '✓ ' + file.name; suratName.style.display = 'block'; }
+        } catch (err) {
+          showToast('Gagal memproses file surat.', 'error');
+          e.target.value = '';
+          state.suratDataURL = null;
+        }
+      });
+    }
+
+    function validateImageFile(file) {
+      if (file.size > MAX_FILE_SIZE) {
+        showToast('Ukuran foto melebihi 5 MB.', 'error');
+        return false;
       }
-
-      // Form sudah dibangun → cukup refresh dropdown angkatan.
-      // Gunakan microtask untuk menghindari rebuild di tengah render.
-      if (!formBuildScheduled) {
-        formBuildScheduled = true;
-        queueMicrotask(() => {
-          formBuildScheduled = false;
-          refreshAngkatanDropdown();
-        });
+      if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+        showToast('Format foto harus JPG / PNG / WEBP.', 'error');
+        return false;
       }
+      return true;
+    }
+
+    function validateSuratFile(file) {
+      if (file.size > MAX_FILE_SIZE) {
+        showToast('Ukuran surat melebihi 5 MB.', 'error');
+        return false;
+      }
+      const allowed = ALLOWED_IMAGE_TYPES.concat(['application/pdf']);
+      if (!allowed.includes(file.type)) {
+        showToast('Format surat harus JPG / PNG / WEBP / PDF.', 'error');
+        return false;
+      }
+      return true;
+    }
+
+    function fileToDataURL(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error || new Error('FileReader error'));
+        reader.readAsDataURL(file);
+      });
     }
 
     // ============================================================
-    //   BOOT — INSTANT LOAD + AUTO UPDATE
+    //   DUPLICATE DETECTION
+    //   Bandingkan nama_lengkap (case-insensitive, collapse spaces) +
+    //   no_hp (digits only). Kalau keduanya cocok → duplicate.
     // ============================================================
-    (async function boot() {
-      const canAccess = await guardPublicAccess();
-      if (!canAccess) return;
+    function normalizeNama(s) {
+      return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    }
+    function normalizeHp(s) {
+      return String(s || '').replace(/\D/g, '');
+    }
 
-      try { updateNavbarMenu(); } catch (e) { /* silent */ }
+    async function checkDuplicate(payload) {
+      const nama = normalizeNama(payload.nama_lengkap);
+      const noHp = normalizeHp(payload.no_hp);
+      if (!nama || !noHp) return null;
 
-      const container = document.getElementById('pesertaFormContainer');
-      renderSkeletonPeserta(container);
+      try {
+        const res = await callApi('getPesertaList', {}, 'GET');
+        const list = res?.data || res || [];
+        if (!Array.isArray(list)) return null;
 
-      // ⚡ CACHE 1: Form Settings
-      formCacheInstance = createPublicCache({
-        cacheKey: 'peserta_form_settings_v1',
-        action: 'getFormSettings',
-        params: {},
-        ttlMs: 5 * 60 * 1000,
-        verbose: false,
-        render: (data, meta) => {
-          let raw = data;
-          if (typeof raw === 'string') {
-            try { raw = JSON.parse(raw); } catch (e) { raw = null; }
+        for (const p of list) {
+          const pNama = normalizeNama(p.nama_lengkap);
+          const pHp = normalizeHp(p.no_hp);
+          if (pNama === nama && pHp === noHp) {
+            return {
+              id: p.id,
+              nama_lengkap: p.nama_lengkap || '',
+              no_hp: p.no_hp || '',
+              status: String(p.status || 'pending').toLowerCase(),
+              lokasi_pkd: p.lokasi_pkd || p.utusan || '',
+            };
           }
-          formStructure = normalizeFormStructure(raw);
-          tryBuildForm();
-        },
-        onError: (err) => {
-          console.warn('[Peserta] Form settings error:', err.message);
-          if (!formStructure.length) {
-            formStructure = getDefaultFormFields();
-          }
-          tryBuildForm();
-        },
+        }
+        return null;
+      } catch (e) {
+        console.warn('[Peserta] Duplicate check error (fail-open):', e.message);
+        return null; // fail open — biarkan submit
+      }
+    }
+
+    function showDuplicateWarning(duplicate, payload) {
+      // Populate modal
+      document.getElementById('dupName').textContent = duplicate.nama_lengkap || '—';
+      document.getElementById('dupHp').textContent = duplicate.no_hp || '—';
+      document.getElementById('dupId').textContent = String(duplicate.id || '—');
+      document.getElementById('dupAngkatan').textContent = duplicate.lokasi_pkd || '—';
+      document.getElementById('dupStatus').textContent = (duplicate.status || 'pending').toUpperCase();
+
+      // Highlight field nama + no_hp
+      const namaEl = document.getElementById('field_nama_lengkap');
+      const hpEl = document.getElementById('field_no_hp');
+      [namaEl, hpEl].forEach(el => {
+        if (el) {
+          el.classList.add('is-invalid-highlight');
+          setTimeout(() => el.classList.remove('is-invalid-highlight'), 4000);
+        }
       });
 
-      // ⚡ CACHE 2: Angkatan PKD List
-      // 🔧 FIX: params { aktif: 1 } untuk publik; normalisasi data;
-      //          panggil refreshAngkatanDropdown() di onChange/onError.
-      angkatanCacheInstance = createPublicCache({
-        cacheKey: 'peserta_angkatan_pkd_v1',
-        action: 'getAngkatanPKDList',
-        params: { aktif: 1 },
-        ttlMs: 5 * 60 * 1000,
-        verbose: false,
-        render: (data, meta) => {
-          angkatanPKDList = normalizeAngkatanList(data);
-          tryBuildForm();
-        },
-        onChange: (data, meta) => {
-          if (meta.source === 'network' && meta.changed) {
-            setCacheIndicator('updated', '✓ Diperbarui');
-          }
-          // Pastikan dropdown ikut update walau render tidak dipanggil ulang
-          angkatanPKDList = normalizeAngkatanList(data);
-          refreshAngkatanDropdown();
-        },
-        onError: (err) => {
-          console.warn('[Peserta] Angkatan error:', err.message);
-          angkatanPKDList = [];
-          refreshAngkatanDropdown();
-        },
-      });
-
-      // Boot kedua cache paralel
-      await Promise.allSettled([
-        formCacheInstance.boot(),
-        angkatanCacheInstance.boot(),
-      ]);
-
-      // Set indicator
-      const formStats = formCacheInstance.getStats();
-      const angStats = angkatanCacheInstance.getStats();
-      if (formStats.hasCache || angStats.hasCache) {
-        setCacheIndicator('instant', '⚡ Instan');
-      } else {
-        setCacheIndicator('instant', 'Baru dimuat');
+      // Show modal
+      const modalEl = document.getElementById('duplicateModal');
+      if (modalEl) {
+        const modal = new bootstrap.Modal(modalEl);
+        modal.show();
+        // Focus field nama setelah modal ditutup
+        modalEl.addEventListener('hidden.bs.modal', () => {
+          namaEl?.focus();
+          namaEl?.select();
+        }, { once: true });
       }
 
+      console.warn('[Peserta] Duplicate detected:', duplicate);
+    }
+
+    // ============================================================
+    //   SUBMIT
+    // ============================================================
+    async function handleSubmit(e) {
+      e.preventDefault();
+      if (state.isSubmitting) return;
+
+      const form = document.getElementById('pesertaForm');
+      if (!form) return;
+      if (!form.checkValidity()) { form.reportValidity(); return; }
+
+      const angkatanSelect = document.getElementById('angkatanSelect');
+      if (state.angkatanList.length > 0) {
+        if (!angkatanSelect || !angkatanSelect.value) {
+          showToast('Silakan pilih angkatan terlebih dahulu.', 'warning');
+          angkatanSelect?.focus();
+          return;
+        }
+      }
+
+      const payload = buildPayload();
+      if (!payload.nama_lengkap || !String(payload.nama_lengkap).trim()) {
+        showToast('Nama lengkap wajib diisi.', 'error');
+        document.getElementById('field_nama_lengkap')?.focus();
+        return;
+      }
+
+      // Step 1: Cek duplicate
+      setSubmitting(true, 'Memeriksa data…');
+      const duplicate = await checkDuplicate(payload);
+      if (duplicate) {
+        setSubmitting(false);
+        showDuplicateWarning(duplicate, payload);
+        return;
+      }
+
+      // Step 2: Submit
+      setSubmitting(true, 'Mengirim pendaftaran…');
+      try {
+        const res = await callApi('submitPeserta', payload, 'POST');
+
+        if (!res || res.success === false) {
+          throw new Error((res && res.error) || 'Gagal mengirim pendaftaran.');
+        }
+
+        const newId = res.id ?? res.data?.id ?? res.pesertaId ?? '?';
+        state.lastSubmitted = { payload, id: newId };
+
+        // Refresh cache bootstrap di belakang (update angkatan count)
+        try { await bootstrapCache.forceRefresh(); }
+        catch (err) { console.warn('[Peserta] Refresh cache gagal:', err.message); }
+
+        showSuccess(payload, newId);
+        showToast('Pendaftaran berhasil dikirim!', 'success');
+      } catch (err) {
+        console.error('[Peserta] Submit error:', err);
+        showToast('Gagal mengirim: ' + (err.message || 'Coba lagi.'), 'error');
+        setSubmitting(false);
+      }
+    }
+
+    function buildPayload() {
+      const payload = {};
+      state.formSettings.forEach(f => {
+        const input = document.getElementById('field_' + f.field);
+        if (!input) return;
+        let v = String(input.value || '').trim();
+        if (f.field === 'no_hp') v = v.replace(/[^0-9+]/g, '');
+        if (v) payload[f.field] = v;
+      });
+
+      const angkatanSelect = document.getElementById('angkatanSelect');
+      if (angkatanSelect && angkatanSelect.value) {
+        payload.lokasi_pkd = angkatanSelect.value;
+        state.lastAngkatan = angkatanSelect.value;
+      } else if (payload.utusan) {
+        payload.lokasi_pkd = payload.utusan;
+      }
+
+      if (state.fotoDataURL) payload.foto = state.fotoDataURL;
+      if (state.suratDataURL) payload.surat_rekomendasi = state.suratDataURL;
+      payload.status = 'pending';
+      return payload;
+    }
+
+    function setSubmitting(loading, statusText) {
+      state.isSubmitting = !!loading;
+      const btn = document.getElementById('submitBtn');
+      const txt = document.getElementById('submitBtnText');
+      const spin = document.getElementById('submitBtnSpinner');
+      if (btn) btn.disabled = !!loading;
+      if (txt) {
+        if (loading && statusText) {
+          txt.innerHTML = `<i class="bi bi-hourglass-split me-2"></i>${statusText}`;
+        } else {
+          txt.innerHTML = '<i class="bi bi-send-fill me-2"></i>Kirim Pendaftaran';
+        }
+      }
+      if (spin) spin.style.display = loading ? 'inline-block' : 'none';
+    }
+
+    // ============================================================
+    //   SUCCESS SCREEN + KARTU PESERTA
+    // ============================================================
+    function showSuccess(payload, newId) {
+      document.getElementById('formContainer').style.display = 'none';
+      document.getElementById('closedNotice').style.display = 'none';
+      document.getElementById('successContainer').style.display = 'block';
+
+      // Nama
+      const nama = payload.nama_lengkap || 'Anda';
+      document.getElementById('successName').textContent = nama;
+      document.getElementById('successHp').textContent = payload.no_hp || '—';
+
+      // Card data
+      document.getElementById('cardName').textContent = nama;
+      document.getElementById('cardId').textContent = String(newId);
+      document.getElementById('cardAngkatan').textContent = payload.lokasi_pkd || payload.utusan || '—';
+
+      // Card photo
+      const cardPhoto = document.getElementById('cardPhoto');
+      if (cardPhoto) {
+        if (state.fotoDataURL) {
+          cardPhoto.innerHTML = `<img src="${state.fotoDataURL}" alt="Foto Peserta">`;
+        } else {
+          cardPhoto.innerHTML = '<i class="bi bi-person-fill"></i>';
+        }
+      }
+
+      // Card QR
+      const qrImg = document.getElementById('cardQr');
+      if (qrImg) {
+        const qrContent = String(newId);
+        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrContent)}&margin=0`;
+        qrImg.src = qrUrl;
+        qrImg.alt = 'QR Code ID: ' + qrContent;
+      }
+
+      // Scroll ke atas
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      // Reset isSubmitting
+      state.isSubmitting = false;
+    }
+
+    // ============================================================
+    //   RESET FOR NEW SUBMISSION
+    // ============================================================
+    function resetForNew() {
+      state.lastSubmitted = null;
+      state.fotoDataURL = null;
+      state.fotoFileName = null;
+      state.suratDataURL = null;
+      state.suratFileName = null;
+      state.isSubmitting = false;
+
+      // Hide success, show form
+      document.getElementById('successContainer').style.display = 'none';
+      document.getElementById('formContainer').style.display = 'block';
+
+      // Reset form fields
+      const form = document.getElementById('pesertaForm');
+      if (form) form.reset();
+
+      // Clear file inputs UI
+      document.getElementById('fotoBox')?.classList.remove('has-file');
+      document.getElementById('suratBox')?.classList.remove('has-file');
+      const fotoName = document.getElementById('fotoName');
+      const suratName = document.getElementById('suratName');
+      if (fotoName) fotoName.style.display = 'none';
+      if (suratName) suratName.style.display = 'none';
+
+      // Re-render fields (dengan preserve angkatan terakhir)
+      renderAngkatan();
+      renderFields();
+
+      // Reset submit button
+      setSubmitting(false);
+
+      // Scroll top
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      showToast('Form siap diisi untuk peserta lain.', 'info');
+    }
+
+    // Expose untuk onclick
+    window.resetForNew = resetForNew;
+    window.printCard = function() {
+      window.print();
+    };
+
+    // ============================================================
+    //   BOOT
+    // ============================================================
+    (async function boot() {
+      try { updateNavbarMenu(); } catch (e) {}
+
+      const cached = bootstrapCache.readCache();
+      if (!cached || cached.ageMs > 60 * 60 * 1000) {
+        showSkeleton();
+      } else {
+        hideSkeleton();
+      }
+
+      setupFileInputs();
+      document.getElementById('pesertaForm')?.addEventListener('submit', handleSubmit);
+
+      // Tombol "Daftar Teman Lain" di modal duplicate
+      document.getElementById('btnDaftarTemanLain')?.addEventListener('click', () => {
+        const modalEl = document.getElementById('duplicateModal');
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+        setTimeout(resetForNew, 300);
+      });
+
+      try {
+        await bootstrapCache.boot();
+      } catch (err) {
+        console.error('[Peserta] Boot error:', err);
+        hideSkeleton();
+        if (!bootstrapCache.readCache()) {
+          showToast('Gagal memuat data. Coba refresh halaman.', 'error');
+        }
+      }
+
+      setTimeout(hideSkeleton, 3000);
       console.log('[Peserta] ✅ Boot complete');
     })();
 
@@ -1594,44 +1417,34 @@
     //   CLEANUP
     // ============================================================
     window.addEventListener('beforeunload', () => {
-      [formCacheInstance, angkatanCacheInstance].forEach(inst => {
-        if (inst) {
-          try { inst.destroy(); }
-          catch (e) { /* silent */ }
-        }
-      });
-      closeCamera();
-      if (sigPad) {
-        try { sigPad.off(); }
-        catch (e) { /* silent */ }
-        sigPad = null;
-      }
-      if (cacheIndicatorTimer) {
-        clearTimeout(cacheIndicatorTimer);
-        cacheIndicatorTimer = null;
-      }
+      try { bootstrapCache.destroy(); } catch (e) {}
     });
 
     // ============================================================
     //   DEBUG API
     // ============================================================
     window.__pesertaDebug = {
-      getFormStructure: () => formStructure,
-      getAngkatanList: () => angkatanPKDList,
-      getFormCacheStats: () => formCacheInstance?.getStats() || null,
-      getAngkatanCacheStats: () => angkatanCacheInstance?.getStats() || null,
-      refreshAngkatanDropdown: () => refreshAngkatanDropdown(),
-      forceRefresh: async () => {
-        await Promise.allSettled([
-          formCacheInstance?.forceRefresh(),
-          angkatanCacheInstance?.forceRefresh(),
-        ]);
+      getCacheStats: () => bootstrapCache.getStats(),
+      getState: () => ({
+        ...state,
+        fotoDataURL: state.fotoDataURL ? '[dataURL]' : null,
+        suratDataURL: state.suratDataURL ? '[dataURL]' : null,
+      }),
+      forceRefresh: () => bootstrapCache.forceRefresh(),
+      clearCache: () => bootstrapCache.clearCache(),
+      // Test duplicate check secara manual
+      checkDuplicate: async (nama, hp) => {
+        return await checkDuplicate({ nama_lengkap: nama, no_hp: hp });
       },
     };
 
     console.log(
-      '%c peserta.html v28.5.0 — Instant Load + Auto-Update + Fix Dropdown ',
+      '%c peserta.html v28.5.5 — Form + Card + Duplicate Check ',
       'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
+    );
+    console.log(
+      '%c 💡 Debug: window.__pesertaDebug.getCacheStats() ',
+      'background:#0f172a;color:#fbbf24;padding:2px 6px;border-radius:4px;font-weight:600;'
     );
   </script>
 </body>

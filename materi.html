@@ -7,7 +7,6 @@
   <meta name="description" content="Materi Pelatihan PKD GP Ansor Kabupaten Bantul">
   <title>Materi Pelatihan · PKD GP Ansor Bantul</title>
 
-  <!-- ✅ v28.4.0 GITHUB PAGES: /bisaa/LOGOANSOR.webp -->
   <link rel="icon" type="image/webp" href="/bisaa/LOGOANSOR.webp">
   <link rel="apple-touch-icon" href="/bisaa/LOGOANSOR.webp">
 
@@ -19,7 +18,8 @@
 
   <style>
     /* ============================================================
-       v28.4.0 — MATERI PELATIHAN (PUBLIK) — KONSISTEN DENGAN MENU LAIN
+       v28.4.1 — MATERI PELATIHAN (PUBLIK)
+       FIX: Cache key aligned dengan index.html prefetch
        ============================================================ */
     * { font-family: 'Inter', system-ui, sans-serif; box-sizing: border-box; }
     body {
@@ -326,7 +326,6 @@
   <!-- ================= KONTEN UTAMA ================= -->
   <div id="contentArea" class="container" style="padding: 2rem 0; max-width: 1200px; flex: 1;">
 
-    <!-- Title + Cache Indicator -->
     <div class="d-flex align-items-center flex-wrap gap-2 mb-4 fade-up">
       <h2 class="section-title mb-0" style="border-left:none; padding-left:0;">
         <i class="bi bi-journal-bookmark-fill" aria-hidden="true"></i>
@@ -338,7 +337,6 @@
       </span>
     </div>
 
-    <!-- Intro Banner (konsisten dengan informasi.html) -->
     <div class="alert alert-info d-flex align-items-center gap-2 mb-4 rounded-3 shadow-sm fade-up"
          style="border-left:4px solid #2563eb;" role="note">
       <i class="bi bi-info-circle-fill fs-5 text-primary" aria-hidden="true"></i>
@@ -349,7 +347,6 @@
       </div>
     </div>
 
-    <!-- Materi Container -->
     <div id="materiContainer" class="row g-4" aria-live="polite" aria-busy="true"></div>
 
   </div>
@@ -390,12 +387,10 @@
     </div>
   </div>
 
-  <!-- Fullscreen exit button -->
   <button id="fullscreenExitBtn" title="Keluar Fullscreen (ESC)" aria-label="Keluar fullscreen" type="button">
     <i class="bi bi-x-lg" aria-hidden="true"></i>
   </button>
 
-  <!-- ================= FOOTER ================= -->
   <footer class="footer-modern container">
     <div class="d-flex justify-content-center align-items-center gap-2">
       <i class="bi bi-c-circle" aria-hidden="true"></i>
@@ -407,17 +402,14 @@
 
   <script type="module">
     // ============================================================
-    //   materi.html v28.4.0 — INSTANT LOAD + AUTO UPDATE
-    //   KONSISTEN DENGAN MENU PUBLIK LAINNYA
+    //   materi.html v28.4.1 — INSTANT LOAD + AUTO UPDATE
     // ============================================================
-    // CHANGELOG v28.4.0:
-    //   ✅ Konsisten dengan informasi.html & kader.html
-    //   ✅ NEW: Intro banner (info section)
-    //   ✅ KEEP: Instant load dari cache (0ms, no skeleton)
-    //   ✅ KEEP: Background auto-refresh (silent, no flicker)
-    //   ✅ KEEP: Cross-tab sync via BroadcastChannel
-    //   ✅ KEEP: Cache indicator visual (subtle)
-    //   ✅ KEEP: Preview modal + fullscreen
+    // CHANGELOG v28.4.1 (dari v28.4.0):
+    //   ✅ FIX CRITICAL: cacheKey 'materi_public_v2' → 'materi_list_v1'
+    //      → MATCH dengan index.html v28.5.4 prefetch
+    //      → klik menu Materi dari beranda: instant, tanpa skeleton
+    //   ✅ KEEP: Semua fitur v28.4.0 (preview modal, fullscreen, dll)
+    //   ✅ IMPROVE: Komentar config menandai sumber key yang benar
     // ============================================================
 
     import {
@@ -431,9 +423,13 @@
 
     // ============================================================
     //   CONSTANTS
+    //   ⚠️ CACHE_KEY HARUS identik dengan index.html prefetch:
+    //      PREFETCH_CONFIGS.materi.cacheKey = 'materi_list_v1'
     // ============================================================
-    const CACHE_KEY = 'materi_public_v2';
-    const TTL_MS = 5 * 60 * 1000;     // 5 menit
+    const CACHE_KEY = 'materi_list_v1';     // ← FIXED v28.4.1
+    const API_ACTION = 'getMateriList';
+    const TTL_MS = 5 * 60 * 1000;           // 5 menit
+    const MAX_AGE_MS = 60 * 60 * 1000;      // 1 jam
 
     // ============================================================
     //   STATE
@@ -500,10 +496,8 @@
     // ============================================================
     function renderMateriList(container, materi, opts = {}) {
       if (!container) return;
-
       container.setAttribute('aria-busy', 'false');
 
-      // Empty state
       if (!materi || materi.length === 0) {
         cachedMateriList = [];
         container.innerHTML = `
@@ -519,7 +513,7 @@
         return;
       }
 
-      // Sort by timestamp descending (SEKALI, simpan ke cache)
+      // Sort by timestamp descending (SEKALI, simpan ke state)
       const sorted = materi.slice().sort((a, b) => {
         const da = new Date(a.timestamp || 0).getTime() || 0;
         const db = new Date(b.timestamp || 0).getTime() || 0;
@@ -532,18 +526,16 @@
         console.log(`[Materi] Render (${opts.source}): ${sorted.length} items`);
       }
 
-      // Check: kalau container sudah punya konten sama & hanya update, skip full re-render
+      // Optimization: skip re-render jika urutan ID sama & hanya network update
       const currentIds = Array.from(container.querySelectorAll('[data-materi-id]'))
         .map(el => el.dataset.materiId);
       const newIds = sorted.map(m => String(m.id));
       const isSameOrder = currentIds.length === newIds.length &&
                           currentIds.every((id, i) => id === newIds[i]);
-
       if (isSameOrder && opts.source === 'network') {
         return;
       }
 
-      // Build HTML
       let html = '';
       sorted.forEach((m, idx) => {
         const cleanedId = cleanDriveId(m.fileId);
@@ -592,8 +584,6 @@
       });
 
       container.innerHTML = html;
-
-      // Bind preview buttons
       bindPreviewButtons(container);
     }
 
@@ -609,12 +599,10 @@
           const idx = parseInt(this.dataset.index, 10);
           const materiId = this.dataset.materiId;
 
-          // ✅ Prioritas: lookup by ID
           let target = null;
           if (materiId) {
             target = cachedMateriList.find(m => String(m.id) === String(materiId));
           }
-          // Fallback: lookup by index
           if (!target && !isNaN(idx)) {
             target = cachedMateriList[idx];
           }
@@ -659,14 +647,12 @@
       if (judulEl) judulEl.textContent = judul;
       if (downloadBtn) downloadBtn.href = downloadUrl;
 
-      // Reset iframe
       if (iframe) {
         iframe.src = '';
         iframe.style.opacity = '0';
       }
       if (spinner) spinner.style.display = 'flex';
 
-      // Delay load biar transisi smooth
       setTimeout(() => {
         if (!iframe) return;
         iframe.src = previewUrl;
@@ -675,7 +661,6 @@
           iframe.style.transition = 'opacity 0.3s ease';
           iframe.style.opacity = '1';
         };
-        // Fallback: hide spinner setelah 10s
         setTimeout(() => {
           if (spinner && spinner.style.display !== 'none') {
             spinner.style.display = 'none';
@@ -684,7 +669,6 @@
         }, 10000);
       }, 100);
 
-      // Show modal
       const modal = document.getElementById('previewMateriModal');
       if (modal && !modal.classList.contains('show')) {
         try {
@@ -769,64 +753,6 @@
     document.getElementById('fullscreenExitBtn')?.addEventListener('click', toggleFullscreen);
 
     // ============================================================
-    //   BOOT — INSTANT LOAD + BACKGROUND REVALIDATE
-    // ============================================================
-    (async function boot() {
-      // Skeleton awal (instant)
-      const container = document.getElementById('materiContainer');
-      if (container) {
-        container.setAttribute('aria-busy', 'true');
-        renderSkeleton(container);
-      }
-
-      // Auth check
-      const canAccess = await guardPublicAccess();
-      if (!canAccess) return;
-
-      try { updateNavbarMenu(); } catch (e) { /* silent */ }
-
-      // ⚡ CREATE PUBLIC CACHE
-      cacheInstance = createPublicCache({
-        cacheKey: CACHE_KEY,
-        action: 'getMateriList',
-        params: {},
-        ttlMs: TTL_MS,
-        verbose: false,
-        render: (data, meta) => {
-          renderMateriList(container, data, meta);
-        },
-        onChange: (data, meta) => {
-          // Update indicator
-          if (meta.source === 'network' && meta.changed) {
-            setCacheIndicator('updated', '✓ Diperbarui');
-          } else if (meta.source === 'cache') {
-            setCacheIndicator('instant', '⚡ Instan');
-          }
-        },
-        onError: (err) => {
-          console.warn('[Materi] Cache error:', err.message);
-        },
-      });
-
-      if (!cacheInstance) {
-        console.error('[Materi] Failed to create cache instance');
-        setCacheIndicator('', 'Error');
-        return;
-      }
-
-      // Boot cache (instant render + background revalidate)
-      await cacheInstance.boot();
-
-      // Set indicator berdasarkan apakah data datang dari cache atau network
-      const stats = cacheInstance.getStats();
-      if (stats.hasCache) {
-        setCacheIndicator('instant', '⚡ Instan');
-      } else {
-        setCacheIndicator('instant', 'Baru dimuat');
-      }
-    })();
-
-    // ============================================================
     //   SKELETON
     // ============================================================
     function renderSkeleton(container) {
@@ -850,7 +776,93 @@
     }
 
     // ============================================================
-    //   CLEANUP ON UNLOAD
+    //   BOOT
+    // ============================================================
+    (async function boot() {
+      const container = document.getElementById('materiContainer');
+
+      // Skeleton HANYA jika benar-benar tidak ada cache
+      // (createPublicCache akan render instan jika cache ada)
+      const hasCacheBefore = (function () {
+        try {
+          const raw = localStorage.getItem('pkd_pub_cache_v1_' + CACHE_KEY);
+          if (!raw) return false;
+          const meta = localStorage.getItem('pkd_pub_cache_v1_' + CACHE_KEY + '_meta');
+          if (!meta) return false;
+          const parsed = JSON.parse(meta);
+          const age = Date.now() - (parsed.timestamp || 0);
+          return age < MAX_AGE_MS;
+        } catch { return false; }
+      })();
+
+      if (container) {
+        container.setAttribute('aria-busy', 'true');
+        if (!hasCacheBefore) {
+          renderSkeleton(container);
+        }
+      }
+
+      const canAccess = await guardPublicAccess();
+      if (!canAccess) return;
+
+      try { updateNavbarMenu(); } catch (e) { /* silent */ }
+
+      // ⚡ CREATE PUBLIC CACHE — key identik dengan index.html prefetch
+      cacheInstance = createPublicCache({
+        cacheKey: CACHE_KEY,               // 'materi_list_v1'
+        action: API_ACTION,
+        params: {},
+        ttlMs: TTL_MS,
+        maxAgeMs: MAX_AGE_MS,
+        verbose: false,
+        render: (data, meta) => {
+          renderMateriList(container, data, meta);
+        },
+        onChange: (data, meta) => {
+          if (meta.source === 'network' && meta.changed) {
+            setCacheIndicator('updated', '✓ Diperbarui');
+          }
+        },
+        onError: (err) => {
+          console.warn('[Materi] Cache error:', err.message);
+        },
+      });
+
+      if (!cacheInstance) {
+        console.error('[Materi] Failed to create cache instance');
+        setCacheIndicator('', 'Error');
+        if (container) {
+          container.innerHTML = `
+            <div class="col-12">
+              <div class="alert alert-danger text-center">
+                <i class="bi bi-exclamation-triangle me-1"></i>
+                Gagal memuat sistem cache. Silakan refresh halaman.
+                <button type="button" class="btn btn-sm btn-outline-danger rounded-pill mt-3 d-block mx-auto"
+                        onclick="location.reload()">
+                  <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                </button>
+              </div>
+            </div>
+          `;
+        }
+        return;
+      }
+
+      await cacheInstance.boot();
+
+      // Set indicator final
+      const stats = cacheInstance.getStats();
+      if (stats.hasCache) {
+        setCacheIndicator('instant', '⚡ Instan');
+      } else {
+        setCacheIndicator('instant', 'Baru dimuat');
+      }
+
+      console.log('[Materi] ✅ Boot complete — cacheKey:', CACHE_KEY);
+    })();
+
+    // ============================================================
+    //   CLEANUP
     // ============================================================
     window.addEventListener('beforeunload', function () {
       if (cacheInstance) {
@@ -875,6 +887,7 @@
     window.__materiDebug = {
       getList: () => cachedMateriList,
       getCacheStats: () => cacheInstance?.getStats() || null,
+      getCacheKey: () => CACHE_KEY,
       forceRefresh: () => cacheInstance?.forceRefresh(),
       clearCache: () => cacheInstance?.clearCache(),
       previewByIndex: (i) => openPreview(i),
@@ -890,15 +903,12 @@
       toggleFullscreen,
     };
 
-    // ============================================================
-    //   CONSOLE BANNER
-    // ============================================================
     console.log(
-      '%c materi.html v28.4.0 — Instant Load + Auto-Update ',
+      '%c materi.html v28.4.1 — Instant Load + Auto-Update ',
       'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
     );
     console.log(
-      '%c 💡 Debug: window.__materiDebug ',
+      '%c 💡 Debug: window.__materiDebug.getCacheKey() ',
       'background:#0f172a;color:#fbbf24;padding:2px 6px;border-radius:4px;font-weight:600;'
     );
   </script>

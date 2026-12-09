@@ -34,10 +34,11 @@
         window.__ABSEN_CACHE__ = {
           sesi: JSON.parse(localStorage.getItem('pkd_absen_cache_sesi') || 'null'),
           peserta: JSON.parse(localStorage.getItem('pkd_absen_cache_peserta') || 'null'),
+          absensi: JSON.parse(localStorage.getItem('pkd_absen_cache_absensi') || 'null'),
           cachedAt: parseInt(localStorage.getItem('pkd_absen_cache_ts') || '0', 10)
         };
       } catch (e) {
-        window.__ABSEN_CACHE__ = { sesi: null, peserta: null, cachedAt: 0 };
+        window.__ABSEN_CACHE__ = { sesi: null, peserta: null, absensi: null, cachedAt: 0 };
       }
     })();
   </script>
@@ -175,6 +176,38 @@
       user-select: none;
     }
     .signature-area:hover { border-color: #2563eb; }
+    .signature-area.is-locked {
+      background: #f8fafc;
+      border-color: #e2e8f0;
+      cursor: not-allowed;
+    }
+    .signature-area.is-locked canvas {
+      pointer-events: none;
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+    .signature-lock-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(248, 250, 252, 0.88);
+      backdrop-filter: blur(2px);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 0.75rem 1rem;
+      z-index: 3;
+      color: #475569;
+      font-size: 0.85rem;
+      font-weight: 500;
+    }
+    .signature-area.is-locked .signature-lock-overlay {
+      display: flex;
+    }
+    .signature-area.is-locked .signature-hint {
+      opacity: 0 !important;
+    }
     .signature-area canvas {
       width: 100%;
       height: 100%;
@@ -200,6 +233,96 @@
       backdrop-filter: blur(2px);
     }
     .signature-area.drawing .signature-hint { opacity: 0; }
+
+    /* ============ THANK YOU / CLOSING SCREEN ============ */
+    .thank-you-screen {
+      text-align: center;
+      padding: 2rem 1rem 1.5rem;
+    }
+    .thank-you-badge {
+      width: 88px;
+      height: 88px;
+      margin: 0 auto 1.25rem;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.85rem;
+      box-shadow: 0 14px 30px rgba(22, 163, 74, 0.25);
+      animation: popSuccess 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    }
+    @keyframes popSuccess {
+      0% { opacity: 0; transform: scale(0.5); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+    .thank-you-title {
+      font-size: 1.75rem;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 0.4rem;
+      letter-spacing: -0.02em;
+    }
+    .thank-you-subtitle {
+      color: #475569;
+      font-size: 1rem;
+      margin-bottom: 1.25rem;
+    }
+    .thank-you-highlight {
+      background: linear-gradient(135deg, #f0fdf4 0%, #eff6ff 100%);
+      border: 1.5px solid #bbf7d0;
+      border-radius: 18px;
+      padding: 1rem 1.25rem;
+      max-width: 500px;
+      margin: 0 auto 1.25rem;
+    }
+    .thank-you-summary {
+      background: #f8fafc;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 18px;
+      padding: 1rem 1.25rem;
+      max-width: 480px;
+      margin: 0 auto 1.25rem;
+      text-align: left;
+      font-size: 0.9rem;
+    }
+    .thank-you-summary-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.75rem;
+      padding: 0.42rem 0;
+      border-bottom: 1px dashed #e2e8f0;
+    }
+    .thank-you-summary-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+    .thank-you-summary-row:first-child {
+      padding-top: 0;
+    }
+    .thank-you-encouragement {
+      background: #fffbeb;
+      border: 1.5px solid #fde68a;
+      border-radius: 16px;
+      padding: 0.95rem 1.15rem;
+      max-width: 520px;
+      margin: 0 auto 1.15rem;
+      color: #92400e;
+      font-size: 0.94rem;
+      font-weight: 500;
+    }
+    .thank-you-note {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 16px;
+      padding: 0.95rem 1.15rem;
+      max-width: 520px;
+      margin: 0 auto 1.5rem;
+      color: #1e40af;
+      font-size: 0.92rem;
+    }
 
     /* ============ ALERTS ============ */
     .alert-info-custom {
@@ -268,6 +391,7 @@
       .user-menu-area .dropdown-toggle { font-size: 0.75rem; padding: 0.2rem 0.8rem; }
       .signature-area { height: 140px; }
       .cache-indicator { font-size: 0.65rem; }
+      .thank-you-title { font-size: 1.45rem; }
     }
   </style>
 </head>
@@ -311,6 +435,8 @@
           <div class="skel-box skel-input"></div>
           <div class="skel-box skel-line"></div>
           <div class="skel-box skel-input"></div>
+          <div class="skel-box skel-line"></div>
+          <div class="skel-box skel-input"></div>
           <div class="skel-box skel-sig"></div>
           <div class="skel-box skel-btn"></div>
         </div>
@@ -329,7 +455,7 @@
 
   <script type="module">
     // ============================================================
-    //   absen.html v28.4.0 — INSTANT LOAD + AUTO UPDATE
+    //   absen.html v28.8.0 — FULL FIX QR NO-PASSWORD EDITION
     // ============================================================
 
     import {
@@ -347,6 +473,7 @@
     // ============================================================
     const CACHE_KEY_SESI = 'pkd_absen_cache_sesi';
     const CACHE_KEY_PESERTA = 'pkd_absen_cache_peserta';
+    const CACHE_KEY_ABSENSI = 'pkd_absen_cache_absensi';
     const CACHE_KEY_TS = 'pkd_absen_cache_ts';
     const CACHE_TTL_MS = 5 * 60 * 1000; // 5 menit
     const STORAGE_KEY = 'absenFormState_v2';
@@ -359,6 +486,7 @@
       sesiList: [],
       daftarPesertaValid: [],
       pesertaById: new Map(),
+      existingAbsen: [],
       isQRMode: false,
       sesiIdFromUrl: null,
       tokenFromUrl: null,
@@ -366,10 +494,48 @@
       isSubmitting: false,
       isBrokenQr: false,
       isFormRendered: false,
+      isCompleted: false,
       isDataFresh: false,
       loadToken: 0,
       cacheIndicatorTimer: null,
     };
+
+    // ============================================================
+    //   HELPERS: LOKASI PKD & DUPLIKAT
+    // ============================================================
+    function getLokasiPKD(peserta) {
+      if (!peserta || typeof peserta !== 'object') return '';
+      return String(
+        peserta.lokasi_pkd ||
+        peserta.lokasiPkd ||
+        peserta.lokasi ||
+        peserta.utusan ||
+        ''
+      ).trim();
+    }
+
+    function normalizeText(val) {
+      return String(val || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    }
+
+    function findDuplicateAbsen(sesiId, pesertaId, nama) {
+      const targetSesi = String(sesiId || '').trim();
+      const targetId = normalizeText(pesertaId);
+      const targetNama = normalizeText(nama);
+
+      if (!targetSesi || !targetId || !targetNama) return null;
+
+      return (STATE.existingAbsen || []).find(item => {
+        if (!item || typeof item !== 'object') return false;
+        const itemSesi = String(item.sesiId ?? item.sesi_id ?? '').trim();
+        if (itemSesi !== targetSesi) return false;
+
+        const itemId = normalizeText(item.pesertaId ?? item.peserta_id ?? item.id_peserta ?? '');
+        const itemNama = normalizeText(item.nama ?? item.nama_lengkap ?? '');
+
+        return itemId === targetId && itemNama === targetNama;
+      }) || null;
+    }
 
     // ============================================================
     //   CACHE INDICATOR
@@ -398,10 +564,13 @@
     // ============================================================
     //   CACHE HELPERS (localStorage manual)
     // ============================================================
-    function saveCache(sesi, peserta) {
+    function saveCache(sesi, peserta, absensi = null) {
       try {
         localStorage.setItem(CACHE_KEY_SESI, JSON.stringify(sesi));
         localStorage.setItem(CACHE_KEY_PESERTA, JSON.stringify(peserta));
+        if (Array.isArray(absensi)) {
+          localStorage.setItem(CACHE_KEY_ABSENSI, JSON.stringify(absensi));
+        }
         localStorage.setItem(CACHE_KEY_TS, String(Date.now()));
       } catch (e) { /* quota exceeded */ }
     }
@@ -410,13 +579,14 @@
       try {
         const sesi = JSON.parse(localStorage.getItem(CACHE_KEY_SESI) || 'null');
         const peserta = JSON.parse(localStorage.getItem(CACHE_KEY_PESERTA) || 'null');
+        const absensi = JSON.parse(localStorage.getItem(CACHE_KEY_ABSENSI) || 'null');
         const ts = parseInt(localStorage.getItem(CACHE_KEY_TS) || '0', 10);
         if (ts && (Date.now() - ts) < CACHE_TTL_MS) {
-          return { sesi, peserta, fresh: true };
+          return { sesi, peserta, absensi, fresh: true };
         }
-        return { sesi, peserta, fresh: false };
+        return { sesi, peserta, absensi, fresh: false };
       } catch (e) {
-        return { sesi: null, peserta: null, fresh: false };
+        return { sesi: null, peserta: null, absensi: null, fresh: false };
       }
     }
 
@@ -472,11 +642,109 @@
       }
     }
 
+    async function fetchAbsensiExisting() {
+      try {
+        const res = await callApi('getAbsensiList', {}, 'GET');
+        if (res && Array.isArray(res.data)) return res.data;
+        if (Array.isArray(res)) return res;
+        return [];
+      } catch (err) {
+        console.warn('Gagal mengambil daftar absensi:', err);
+        return [];
+      }
+    }
+
+    // ============================================================
+    //   SIGNATURE GUARD (QR: CUKUP ID; MANUAL: ID + PASSWORD)
+    // ============================================================
+    function getPrereqStatus() {
+      const idInput = document.getElementById('pesertaIdAbsen');
+      const namaInput = document.getElementById('namaAbsen');
+      const passwordInput = document.getElementById('passwordAbsen');
+
+      const pesertaId = idInput ? idInput.value.trim() : '';
+      const nama = namaInput ? namaInput.value.trim() : '';
+      const password = passwordInput ? passwordInput.value.trim() : '';
+
+      const hasId = Boolean(pesertaId && nama);
+      const needsPassword = !STATE.isQRMode;
+      const hasPassword = !needsPassword || Boolean(password);
+
+      let missingMessage = '';
+      if (!pesertaId && needsPassword && !password) {
+        missingMessage = 'Isi ID Peserta dan Password Sesi terlebih dahulu sebelum tanda tangan.';
+      } else if (!pesertaId) {
+        missingMessage = needsPassword
+          ? 'Isi ID Peserta terlebih dahulu sebelum tanda tangan.'
+          : 'Mode QR aktif: isi ID Peserta terlebih dahulu sebelum tanda tangan.';
+      } else if (!nama) {
+        missingMessage = 'ID Peserta belum valid/terdaftar. Periksa ID Peserta terlebih dahulu.';
+      } else if (needsPassword && !password) {
+        missingMessage = 'Isi Password Sesi terlebih dahulu sebelum tanda tangan.';
+      }
+
+      return {
+        ready: hasId && hasPassword,
+        hasId,
+        hasPassword,
+        needsPassword,
+        pesertaId,
+        password,
+        missingMessage,
+      };
+    }
+
+    function syncSignatureLockState() {
+      const area = document.getElementById('signatureAreaContainer');
+      const lockMsg = document.getElementById('signatureLockMessage');
+      const clearBtn = document.getElementById('clearAbsenSign');
+      const undoBtn = document.getElementById('undoAbsenSign');
+      if (!area) return;
+
+      const status = getPrereqStatus();
+
+      if (status.ready) {
+        area.classList.remove('is-locked');
+        if (clearBtn) clearBtn.disabled = false;
+        if (undoBtn) undoBtn.disabled = false;
+      } else {
+        if (STATE.sigPad && !STATE.sigPad.isEmpty()) {
+          STATE.sigPad.clear();
+          area.classList.remove('drawing');
+        }
+        area.classList.add('is-locked');
+        if (lockMsg && status.missingMessage) {
+          lockMsg.textContent = status.missingMessage;
+        }
+        if (clearBtn) clearBtn.disabled = true;
+        if (undoBtn) undoBtn.disabled = true;
+      }
+    }
+
+    function guardSignatureBeforeDraw(e) {
+      const status = getPrereqStatus();
+      if (status.ready) return true;
+
+      if (e && typeof e.preventDefault === 'function') {
+        e.preventDefault();
+      }
+      syncSignatureLockState();
+      showToast(status.missingMessage || 'Lengkapi data sebelum tanda tangan.', 'warning');
+
+      if (!status.hasId) {
+        document.getElementById('pesertaIdAbsen')?.focus();
+      } else if (status.needsPassword && !status.hasPassword) {
+        document.getElementById('passwordAbsen')?.focus();
+      }
+      return false;
+    }
+
     // ============================================================
     //   SIGNATURE PAD — Optimized
     // ============================================================
     function initSignaturePad() {
       const canvas = document.getElementById('signatureCanvasAbsen');
+      const area = document.getElementById('signatureAreaContainer');
       if (!canvas) return;
 
       if (STATE.sigPad) {
@@ -503,10 +771,29 @@
         throttle: 16
       });
 
-      STATE.sigPad.addEventListener('beginStroke', () => {
+      if (area) {
+        area.onpointerdown = (e) => {
+          guardSignatureBeforeDraw(e);
+        };
+        area.ontouchstart = (e) => {
+          guardSignatureBeforeDraw(e);
+        };
+      }
+
+      STATE.sigPad.addEventListener('beginStroke', (e) => {
+        if (!guardSignatureBeforeDraw(e?.detail)) {
+          STATE.sigPad.clear();
+          canvas.parentElement.classList.remove('drawing');
+          return;
+        }
         canvas.parentElement.classList.add('drawing');
       });
       STATE.sigPad.addEventListener('endStroke', () => {
+        if (!getPrereqStatus().ready) {
+          STATE.sigPad.clear();
+          canvas.parentElement.classList.remove('drawing');
+          return;
+        }
         if (STATE.sigPad.isEmpty()) {
           canvas.parentElement.classList.remove('drawing');
         }
@@ -527,17 +814,19 @@
           saveFormState();
         }
       });
+
+      syncSignatureLockState();
     }
 
     let resizeTimer = null;
     window.addEventListener('resize', () => {
-      if (!STATE.sigPad) return;
+      if (!STATE.sigPad || STATE.isCompleted) return;
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         const data = STATE.sigPad.toData();
         const isEmpty = STATE.sigPad.isEmpty();
         initSignaturePad();
-        if (!isEmpty && data.length) {
+        if (!isEmpty && data.length && getPrereqStatus().ready) {
           STATE.sigPad.fromData(data);
           document.getElementById('signatureCanvasAbsen')?.parentElement.classList.add('drawing');
         }
@@ -548,7 +837,7 @@
     //   FORM STATE PERSISTENCE
     // ============================================================
     function saveFormState() {
-      if (STATE.isBrokenQr) return;
+      if (STATE.isBrokenQr || STATE.isCompleted) return;
       const select = document.getElementById('pilihSesiAbsen');
       const idInput = document.getElementById('pesertaIdAbsen');
       if (!select || !idInput) return;
@@ -558,7 +847,7 @@
         pesertaId: idInput.value.trim()
       };
 
-      if (STATE.sigPad && !STATE.sigPad.isEmpty()) {
+      if (STATE.sigPad && !STATE.sigPad.isEmpty() && getPrereqStatus().ready) {
         try { state.signatureData = STATE.sigPad.toData(); } catch (e) {}
       }
 
@@ -581,7 +870,7 @@
           idInput.value = pesertaId;
           updatePesertaInfo(pesertaId);
         }
-        if (signatureData && STATE.sigPad && signatureData.length) {
+        if (signatureData && STATE.sigPad && signatureData.length && getPrereqStatus().ready) {
           STATE.sigPad.fromData(signatureData);
           document.getElementById('signatureCanvasAbsen')?.parentElement.classList.add('drawing');
         }
@@ -597,6 +886,7 @@
     // ============================================================
     function updatePesertaInfo(id) {
       const namaInput = document.getElementById('namaAbsen');
+      const lokasiInput = document.getElementById('lokasiAbsen');
       const hpInput = document.getElementById('hpAbsen');
       const statusIcon = document.getElementById('pesertaIdStatus');
       if (!namaInput || !hpInput) return;
@@ -605,8 +895,10 @@
 
       if (!trimmed) {
         namaInput.value = '';
+        if (lokasiInput) lokasiInput.value = '';
         hpInput.value = '';
         if (statusIcon) statusIcon.classList.remove('show');
+        syncSignatureLockState();
         updateSubmitButtonState();
         return;
       }
@@ -616,6 +908,7 @@
 
       if (found) {
         namaInput.value = found.nama_lengkap || '';
+        if (lokasiInput) lokasiInput.value = getLokasiPKD(found) || '-';
         hpInput.value = found.no_hp || '';
         if (statusIcon) {
           statusIcon.innerHTML = '<i class="bi bi-check-circle-fill text-success"></i>';
@@ -623,12 +916,14 @@
         }
       } else {
         namaInput.value = '';
+        if (lokasiInput) lokasiInput.value = '';
         hpInput.value = '';
         if (statusIcon) {
           statusIcon.innerHTML = '<i class="bi bi-x-circle-fill text-danger"></i>';
           statusIcon.classList.add('show');
         }
       }
+      syncSignatureLockState();
       updateSubmitButtonState();
     }
 
@@ -663,6 +958,108 @@
         </div>
       `;
       container.classList.add('fade-up');
+    }
+
+    // ============================================================
+    //   RENDER THANK YOU SCREEN (PENUTUP ABSEN BERHASIL)
+    // ============================================================
+    function renderThankYouScreen(summary) {
+      const container = document.getElementById('absenContainer');
+      if (!container) return;
+
+      if (STATE.sigPad) {
+        try { STATE.sigPad.off(); } catch (e) {}
+        STATE.sigPad = null;
+      }
+
+      STATE.isCompleted = true;
+      STATE.isFormRendered = false;
+      setCacheIndicator('instant', '✓ Selesai');
+
+      const waktuTercatat = new Date().toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+
+      const namaPeserta = summary.nama || '-';
+      const namaSesi = summary.namaSesi || '-';
+
+      container.innerHTML = `
+        <div class="thank-you-screen fade-up">
+          <div class="thank-you-badge" aria-hidden="true">
+            <i class="bi bi-check-lg"></i>
+          </div>
+
+          <h3 class="thank-you-title">Terima Kasih, ${escapeHtml(namaPeserta)}!</h3>
+          <p class="thank-you-subtitle">
+            Absensi Anda untuk sesi <strong>${escapeHtml(namaSesi)}</strong> telah <strong>berhasil tercatat</strong>.
+          </p>
+
+          <div class="thank-you-highlight">
+            <div class="small text-uppercase fw-semibold text-success mb-1" style="letter-spacing:0.04em;">
+              Status Kehadiran Tercatat
+            </div>
+            <div class="fs-5 fw-bold text-dark">${escapeHtml(namaPeserta)}</div>
+            <div class="mt-1">
+              <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2 rounded-pill">
+                <i class="bi bi-calendar-check me-1"></i>Sesi: ${escapeHtml(namaSesi)}
+              </span>
+            </div>
+          </div>
+
+          <div class="thank-you-summary">
+            <div class="thank-you-summary-row">
+              <span class="text-muted">Nama Peserta</span>
+              <strong class="text-end">${escapeHtml(namaPeserta)}</strong>
+            </div>
+            <div class="thank-you-summary-row">
+              <span class="text-muted">Sesi Berhasil Diabsen</span>
+              <strong class="text-end text-primary">${escapeHtml(namaSesi)}</strong>
+            </div>
+            <div class="thank-you-summary-row">
+              <span class="text-muted">ID Peserta</span>
+              <strong class="text-end">${escapeHtml(summary.pesertaId || '-')}</strong>
+            </div>
+            <div class="thank-you-summary-row">
+              <span class="text-muted">Lokasi PKD</span>
+              <strong class="text-end">${escapeHtml(summary.lokasiPkd || '-')}</strong>
+            </div>
+            <div class="thank-you-summary-row">
+              <span class="text-muted">Waktu Tercatat</span>
+              <strong class="text-end text-success">${escapeHtml(waktuTercatat)}</strong>
+            </div>
+          </div>
+
+          <div class="thank-you-encouragement">
+            <i class="bi bi-lightning-charge-fill text-warning me-1"></i>
+            <strong>Semangat terus mengikuti kaderisasi!</strong> Jaga fokus, khidmat, dan keaktifan Anda untuk melanjutkan ke <strong>sesi berikutnya</strong>.
+          </div>
+
+          <div class="thank-you-note">
+            <i class="bi bi-info-circle-fill me-1"></i>
+            Ingin mengabsenkan <strong>teman lainnya</strong>? Cukup <strong>refresh halaman ini</strong> (tekan tombol di bawah atau muat ulang browser) untuk membuka formulir absen baru.
+          </div>
+
+          <div class="d-flex justify-content-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-primary btn-lg rounded-pill px-4 fw-semibold" id="refreshForNextBtn">
+              <i class="bi bi-arrow-clockwise me-2"></i>Refresh Halaman (Absen Teman Lain)
+            </button>
+            <a href="/bisaa/index.html" class="btn btn-outline-secondary btn-lg rounded-pill px-4">
+              <i class="bi bi-house me-2"></i>Beranda
+            </a>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('refreshForNextBtn')?.addEventListener('click', () => {
+        window.location.reload();
+      });
+
+      container.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     // ============================================================
@@ -713,6 +1110,11 @@
         </div>
 
         <div class="mb-3">
+          <label class="form-label">Lokasi PKD</label>
+          <input type="text" class="form-control" id="lokasiAbsen" placeholder="Terisi otomatis..." readonly>
+        </div>
+
+        <div class="mb-3">
           <label class="form-label">Nomor HP</label>
           <input type="text" class="form-control" id="hpAbsen" placeholder="Terisi otomatis..." readonly>
         </div>
@@ -723,7 +1125,7 @@
           <input type="hidden" id="qrTokenAbsen" value="${escapeHtml(STATE.tokenFromUrl || '')}">
           <div class="alert-success-custom mb-3">
             <i class="bi bi-check-circle-fill me-1"></i>
-            Mode QR aktif — token terisi otomatis.
+            Mode QR aktif — token sudah terisi otomatis, tidak perlu memasukkan password sesi. Cukup isi <strong>ID Peserta</strong> lalu <strong>Tanda Tangan Digital</strong>.
           </div>
         `;
       } else {
@@ -746,15 +1148,23 @@
             ✍️ Tanda Tangan Digital <span class="text-danger">*</span>
             <small class="text-muted fw-normal">(coret di area di bawah)</small>
           </label>
-          <div class="signature-area" id="signatureAreaContainer">
+          <div class="signature-area is-locked" id="signatureAreaContainer">
             <canvas id="signatureCanvasAbsen"></canvas>
             <div class="signature-hint"><i class="bi bi-pencil me-2"></i>Tanda tangan di sini</div>
+            <div class="signature-lock-overlay" id="signatureLockOverlay">
+              <i class="bi bi-lock-fill fs-5 text-warning mb-1"></i>
+              <span id="signatureLockMessage">${
+                STATE.isQRMode
+                  ? 'Mode QR aktif: isi ID Peserta terlebih dahulu sebelum tanda tangan.'
+                  : 'Isi ID Peserta dan Password Sesi terlebih dahulu sebelum tanda tangan.'
+              }</span>
+            </div>
           </div>
           <div class="mt-2 d-flex gap-2">
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="clearAbsenSign">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="clearAbsenSign" disabled>
               <i class="bi bi-eraser me-1"></i> Hapus
             </button>
-            <button type="button" class="btn btn-outline-primary btn-sm" id="undoAbsenSign">
+            <button type="button" class="btn btn-outline-primary btn-sm" id="undoAbsenSign" disabled>
               <i class="bi bi-arrow-counterclockwise me-1"></i> Undo
             </button>
           </div>
@@ -779,6 +1189,7 @@
             selectEl.value = STATE.sesiIdFromUrl;
           }
         }
+        syncSignatureLockState();
       });
 
       bindFormEvents();
@@ -821,7 +1232,10 @@
         }
       });
 
-      document.getElementById('passwordAbsen')?.addEventListener('input', saveFormState);
+      document.getElementById('passwordAbsen')?.addEventListener('input', () => {
+        syncSignatureLockState();
+        saveFormState();
+      });
       document.getElementById('submitAbsenBtn')?.addEventListener('click', handleSubmit);
     }
 
@@ -834,6 +1248,7 @@
       const btn = document.getElementById('submitAbsenBtn');
       const idInput = document.getElementById('pesertaIdAbsen');
       const namaInput = document.getElementById('namaAbsen');
+      const lokasiInput = document.getElementById('lokasiAbsen');
       const hpInput = document.getElementById('hpAbsen');
       const sesiSelect = document.getElementById('pilihSesiAbsen');
       const passwordInput = document.getElementById('passwordAbsen');
@@ -841,10 +1256,11 @@
 
       const pesertaId = idInput ? idInput.value.trim() : '';
       const nama = namaInput ? namaInput.value.trim() : '';
+      const lokasiPkd = lokasiInput ? lokasiInput.value.trim() : '';
       const hp = hpInput ? hpInput.value.trim() : '';
       const sesiId = sesiSelect ? sesiSelect.value : '';
-      const password = passwordInput ? passwordInput.value.trim() : '';
-      const qrToken = qrTokenInput ? qrTokenInput.value.trim() : '';
+      const password = (!STATE.isQRMode && passwordInput) ? passwordInput.value.trim() : '';
+      const qrToken = (STATE.isQRMode && qrTokenInput) ? qrTokenInput.value.trim() : '';
 
       if (!pesertaId) {
         showToast('Masukkan ID Peserta terlebih dahulu.', 'warning');
@@ -865,6 +1281,14 @@
         passwordInput?.focus();
         return;
       }
+
+      const duplicate = findDuplicateAbsen(sesiId, pesertaId, nama);
+      if (duplicate) {
+        showToast(`Sahabat ${nama} sudah absen untuk sesi ini.`, 'warning');
+        idInput?.focus();
+        return;
+      }
+
       if (!STATE.sigPad || STATE.sigPad.isEmpty()) {
         showToast('Harap isi tanda tangan terlebih dahulu.', 'warning');
         document.getElementById('signatureAreaContainer')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -887,31 +1311,46 @@
       }
 
       try {
-        const result = await submitAbsen(nama, sesiId, tandaTangan, password || null, qrToken || null, pesertaId);
+        const extraLokasi = (lokasiPkd && lokasiPkd !== '-') ? lokasiPkd : null;
+        const result = await submitAbsen(
+          nama,
+          sesiId,
+          tandaTangan,
+          STATE.isQRMode ? null : (password || null),
+          STATE.isQRMode ? (qrToken || STATE.tokenFromUrl || null) : null,
+          pesertaId,
+          extraLokasi
+        );
 
         if (result && result.success) {
+          STATE.existingAbsen.push({
+            sesiId,
+            pesertaId,
+            nama,
+            lokasi_pkd: lokasiPkd || '',
+            timestamp: new Date().toISOString(),
+          });
+          saveCache(STATE.sesiList, STATE.daftarPesertaValid, STATE.existingAbsen);
+
           showToast('✅ Absen berhasil tercatat!', 'success');
 
-          STATE.sigPad.clear();
-          document.getElementById('signatureAreaContainer')?.classList.remove('drawing');
-          if (idInput) idInput.value = '';
-          if (namaInput) namaInput.value = '';
-          if (hpInput) hpInput.value = '';
-          if (passwordInput) passwordInput.value = '';
-          document.getElementById('pesertaIdStatus')?.classList.remove('show');
+          const sesiObj = STATE.sesiList.find(s => String(s.id) === String(sesiId));
+          const namaSesi = sesiObj ? sesiObj.nama : sesiId;
 
           clearFormState();
-
-          if (STATE.isQRMode) {
-            window.history.replaceState({}, document.title, window.location.pathname);
-          }
+          renderThankYouScreen({
+            pesertaId,
+            nama,
+            lokasiPkd: lokasiPkd || '-',
+            namaSesi,
+          });
         } else {
           throw new Error((result && result.error) || 'Gagal melakukan absen');
         }
       } catch (e) {
         const msg = String(e.message || 'Terjadi kesalahan');
         if (msg.includes('Sudah absen')) {
-          showToast('⚠️ Anda sudah melakukan absen pada sesi ini.', 'warning');
+          showToast('Sahabat sudah absen untuk sesi ini.', 'warning');
         } else if (msg.includes('Password salah')) {
           showToast('❌ Password salah. Silakan coba lagi.', 'error');
         } else if (msg.includes('Token QR tidak valid')) {
@@ -925,8 +1364,10 @@
         }
       } finally {
         STATE.isSubmitting = false;
-        btn.disabled = false;
-        btn.innerHTML = originalText;
+        if (!STATE.isCompleted && btn) {
+          btn.disabled = false;
+          btn.innerHTML = originalText;
+        }
       }
     }
 
@@ -959,6 +1400,7 @@
         console.log('[Absen] ⚡ Cache hit — instant render');
         STATE.sesiList = cached.sesi || [];
         STATE.daftarPesertaValid = cached.peserta || [];
+        STATE.existingAbsen = Array.isArray(cached.absensi) ? cached.absensi : [];
         STATE.pesertaById.clear();
         STATE.daftarPesertaValid.forEach(p => {
           if (p.id !== undefined && p.id !== null) {
@@ -993,6 +1435,7 @@
       if (cached.sesi && cached.sesi.length > 0) {
         STATE.sesiList = cached.sesi || [];
         STATE.daftarPesertaValid = cached.peserta || [];
+        STATE.existingAbsen = Array.isArray(cached.absensi) ? cached.absensi : [];
         STATE.pesertaById.clear();
         STATE.daftarPesertaValid.forEach(p => {
           if (p.id !== undefined && p.id !== null) {
@@ -1003,13 +1446,17 @@
       }
 
       try {
-        const [freshSesi, freshPeserta] = await Promise.all([
+        const [freshSesi, freshPeserta, freshAbsensi] = await Promise.all([
           fetchSesiAbsen(),
-          fetchPesertaValid()
+          fetchPesertaValid(),
+          fetchAbsensiExisting()
         ]);
+
+        if (STATE.isCompleted) return;
 
         STATE.sesiList = freshSesi || [];
         STATE.daftarPesertaValid = freshPeserta || [];
+        STATE.existingAbsen = freshAbsensi || [];
 
         STATE.pesertaById.clear();
         STATE.daftarPesertaValid.forEach(p => {
@@ -1018,7 +1465,7 @@
           }
         });
 
-        saveCache(STATE.sesiList, STATE.daftarPesertaValid);
+        saveCache(STATE.sesiList, STATE.daftarPesertaValid, STATE.existingAbsen);
 
         if (!STATE.sesiList.length) {
           container.innerHTML = `
@@ -1034,6 +1481,7 @@
         setCacheIndicator('instant', 'Baru dimuat');
         console.log(`✅ Absen: ${STATE.sesiList.length} sesi, ${STATE.daftarPesertaValid.length} peserta dimuat.`);
       } catch (e) {
+        if (STATE.isCompleted) return;
         console.error('[loadAbsenSesi]', e);
         container.innerHTML = `
           <div class="alert alert-danger text-center">
@@ -1054,17 +1502,21 @@
       const myToken = ++STATE.loadToken;
 
       try {
-        const [freshSesi, freshPeserta] = await Promise.all([
+        const [freshSesi, freshPeserta, freshAbsensi] = await Promise.all([
           fetchSesiAbsen(),
-          fetchPesertaValid()
+          fetchPesertaValid(),
+          fetchAbsensiExisting()
         ]);
 
-        if (myToken !== STATE.loadToken) return;
+        if (myToken !== STATE.loadToken || STATE.isCompleted) return;
 
         const changed = JSON.stringify(freshSesi) !== JSON.stringify(STATE.sesiList);
 
         STATE.sesiList = freshSesi || [];
         STATE.daftarPesertaValid = freshPeserta || [];
+        if (Array.isArray(freshAbsensi) && freshAbsensi.length > 0) {
+          STATE.existingAbsen = freshAbsensi;
+        }
 
         STATE.pesertaById.clear();
         STATE.daftarPesertaValid.forEach(p => {
@@ -1073,20 +1525,25 @@
           }
         });
 
-        saveCache(STATE.sesiList, STATE.daftarPesertaValid);
+        saveCache(STATE.sesiList, STATE.daftarPesertaValid, STATE.existingAbsen);
 
-        if (changed && STATE.isFormRendered) {
+        if (changed && STATE.isFormRendered && !STATE.isCompleted) {
           console.log('[Absen] 🔄 Background refresh — data changed, re-render');
           setCacheIndicator('updated', '✓ Diperbarui');
 
           const currentSesiValue = document.getElementById('pilihSesiAbsen')?.value;
           const currentPesertaId = document.getElementById('pesertaIdAbsen')?.value;
+          const currentPassword = document.getElementById('passwordAbsen')?.value;
 
           renderForm();
 
           if (currentSesiValue) {
             const sel = document.getElementById('pilihSesiAbsen');
             if (sel) sel.value = currentSesiValue;
+          }
+          if (currentPassword) {
+            const pwd = document.getElementById('passwordAbsen');
+            if (pwd) pwd.value = currentPassword;
           }
           if (currentPesertaId) {
             const input = document.getElementById('pesertaIdAbsen');
@@ -1095,6 +1552,7 @@
               updatePesertaInfo(currentPesertaId);
             }
           }
+          syncSignatureLockState();
         }
 
         console.log('[Absen] ✅ Background refresh done');
@@ -1137,12 +1595,14 @@
     window.__absenDebug = {
       getSesi: () => STATE.sesiList,
       getPeserta: () => STATE.daftarPesertaValid,
+      getAbsensi: () => STATE.existingAbsen,
       isQRMode: () => STATE.isQRMode,
       isBrokenQr: () => STATE.isBrokenQr,
       clearCache: () => {
         try {
           localStorage.removeItem(CACHE_KEY_SESI);
           localStorage.removeItem(CACHE_KEY_PESERTA);
+          localStorage.removeItem(CACHE_KEY_ABSENSI);
           localStorage.removeItem(CACHE_KEY_TS);
           console.log('[Absen] Cache cleared');
         } catch (e) { /* silent */ }
@@ -1151,7 +1611,7 @@
     };
 
     console.log(
-      '%c absen.html v28.4.0 — Instant Load + Auto-Update ',
+      '%c absen.html v28.8.0 — Full Fix QR No-Password Edition ',
       'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
     );
   </script>

@@ -383,15 +383,8 @@
 
   <script type="module">
     // ============================================================
-    //   PUBLIC ASSETS — v28.2.0 CUSTOM ID EDITION
+    //   PUBLIC ASSETS — v28.5.6 (FULL FIX - TIMEOUT RESILIENT)
     // ============================================================
-    // CHANGELOG v28.2.0 (dari v28.1.0):
-    //   ✅ NEW: Support kode unik custom folder (?folderId=pkd-2026)
-    //   ✅ FIX: Sort by createdAt (stabil untuk ID apa pun)
-    //   ✅ FIX: String compare untuk folder ID (angka/uuid/custom)
-    //   ✅ KEEP: Semua fitur v28.1.0 (password, player, download)
-    // ============================================================
-
     import {
       callApi,
       showToast,
@@ -407,6 +400,7 @@
     const CACHE_KEY_ASSETS = 'pkd_public_assets_v1';
     const CACHE_AGE_MIN = 5;
     const DOWNLOAD_DELAY_MS = 1000;
+    const FETCH_TIMEOUT_MS = 30000; // ⚡ Naik dari 12s ke 30s
 
     // ============================================================
     //   STATE
@@ -421,6 +415,8 @@
       globalConfig: null,
       isLockedMode: false,
       lockedFolderIdFromUrl: '',
+      lastRenderedHash: '',
+      loadError: null, // ⚡ untuk fallback
     };
 
     // ============================================================
@@ -484,6 +480,32 @@
       return [];
     }
 
+    function computeListHash(list) {
+      if (!Array.isArray(list)) return '';
+      return list.map(item => String(item?.id || '')).join(',');
+    }
+
+    // ⚡ Timeout wrapper yang lebih toleran
+    async function callApiWithTimeout(action, params, method = 'GET') {
+      let timeoutId;
+      const timeoutPromise = new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(new Error(`Timeout: Server tidak merespons dalam ${FETCH_TIMEOUT_MS/1000} detik`));
+        }, FETCH_TIMEOUT_MS);
+      });
+
+      try {
+        const freshParams = { ...params, _t: Date.now() };
+        const res = await Promise.race([
+          callApi(action, freshParams, method),
+          timeoutPromise
+        ]);
+        return res;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+
     function buildDriveViewUrl(driveId) {
       return `https://drive.google.com/file/d/${cleanDriveId(driveId)}/view`;
     }
@@ -524,14 +546,13 @@
       document.body.removeChild(input);
     }
 
-    // ⭐ Sort folders by createdAt (stabil untuk custom ID)
     function sortFolders(list) {
       return (list || []).slice().sort((a, b) => {
         const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
         const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
         if (isNaN(ta)) return 1;
         if (isNaN(tb)) return -1;
-        if (tb !== ta) return tb - ta; // terbaru dulu
+        if (tb !== ta) return tb - ta;
         return String(a.id || '').localeCompare(String(b.id || ''));
       });
     }
@@ -775,7 +796,7 @@
     }
 
     // ============================================================
-    //   RENDER FOLDER LIST
+    //   RENDER UI
     // ============================================================
     function renderFolderList() {
       const c = document.getElementById('folderList');
@@ -821,11 +842,15 @@
           </div>`;
       });
       c.innerHTML = html;
+
+      c.querySelectorAll('.folder-item').forEach(item => {
+        item.addEventListener('click', () => {
+          const folderId = item.dataset.folderId;
+          if (folderId) navigateFolder(folderId);
+        });
+      });
     }
 
-    // ============================================================
-    //   RENDER BREADCRUMB
-    // ============================================================
     function renderBreadcrumb() {
       const c = document.getElementById('breadcrumb');
       if (!c) return;
@@ -857,9 +882,6 @@
       }
     }
 
-    // ============================================================
-    //   RENDER ASSETS
-    // ============================================================
     function renderAssets() {
       const c = document.getElementById('assetContainer');
       const toolbar = document.getElementById('assetToolbar');
@@ -870,6 +892,8 @@
         String(item.folderId || '') === String(STATE.currentFolderId || '')
       );
       filtered.sort((a, b) => String(a.judul || '').localeCompare(String(b.judul || '')));
+
+      STATE.lastRenderedHash = computeListHash(filtered);
 
       if (filtered.length === 0) {
         c.innerHTML = `
@@ -919,32 +943,16 @@
               <div class="card-title">${escapeHtml(item.judul || '-')}</div>
               <div class="card-text">${escapeHtml(item.deskripsi || '')}</div>
               <div class="card-actions">
-                <button class="btn btn-sm btn-download"
-                        data-action="download"
-                        data-index="${idx}"
-                        title="Download"
-                        aria-label="Download ${escapeHtml(item.judul || '')}">
+                <button class="btn btn-sm btn-download" data-action="download" data-index="${idx}" title="Download">
                   <i class="bi bi-download" aria-hidden="true"></i>
                 </button>
-                <button class="btn btn-sm btn-outline-secondary"
-                        data-action="copy"
-                        data-index="${idx}"
-                        title="Salin Link"
-                        aria-label="Salin link">
+                <button class="btn btn-sm btn-outline-secondary" data-action="copy" data-index="${idx}" title="Salin Link">
                   <i class="bi bi-link-45deg" aria-hidden="true"></i>
                 </button>
-                <button class="btn btn-sm btn-outline-primary"
-                        data-action="share"
-                        data-index="${idx}"
-                        title="Bagikan"
-                        aria-label="Bagikan">
+                <button class="btn btn-sm btn-outline-primary" data-action="share" data-index="${idx}" title="Bagikan">
                   <i class="bi bi-share" aria-hidden="true"></i>
                 </button>
-                <button class="btn btn-sm btn-success"
-                        data-action="whatsapp"
-                        data-index="${idx}"
-                        title="WhatsApp"
-                        aria-label="Bagikan ke WhatsApp">
+                <button class="btn btn-sm btn-success" data-action="whatsapp" data-index="${idx}" title="WhatsApp">
                   <i class="bi bi-whatsapp" aria-hidden="true"></i>
                 </button>
               </div>
@@ -978,7 +986,7 @@
     }
 
     // ============================================================
-    //   FOLDER NAVIGATION
+    //   NAVIGATION
     // ============================================================
     function navigateFolder(folderId) {
       STATE.currentFolderId = String(folderId || '').trim();
@@ -1002,9 +1010,6 @@
       renderAssets();
     }
 
-    // ============================================================
-    //   FOLDER PASSWORD OVERLAY
-    // ============================================================
     function showFolderPasswordOverlay(folderId) {
       document.getElementById('folderPasswordOverlay')?.remove();
 
@@ -1017,8 +1022,7 @@
           <h5 class="fw-bold">Folder Terproteksi</h5>
           <p class="text-muted small">Masukkan password untuk mengakses folder ini.</p>
           <div class="input-group mb-3">
-            <input type="password" class="form-control" id="folderPasswordInput"
-                   placeholder="Password folder" autocomplete="off" aria-label="Password folder">
+            <input type="password" class="form-control" id="folderPasswordInput" placeholder="Password folder" autocomplete="off" aria-label="Password folder">
             <button class="btn btn-outline-secondary" type="button" id="toggleFolderPassBtn" aria-label="Tampilkan password">
               <i class="bi bi-eye" aria-hidden="true"></i>
             </button>
@@ -1064,7 +1068,7 @@
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memeriksa...';
 
         try {
-          const result = await callApi('verifyFolderPassword', { id: folderId, password: pass }, 'GET');
+          const result = await callApiWithTimeout('verifyFolderPassword', { id: folderId, password: pass }, 'GET');
           if (result && result.success) {
             STATE.unlockedFolders.add(String(folderId));
             overlay.remove();
@@ -1080,16 +1084,13 @@
           }
         } catch (err) {
           errDiv.style.display = 'block';
-          errDiv.innerText = 'Terjadi kesalahan: ' + (err.message || '');
+          errDiv.innerText = err.message || 'Terjadi kesalahan.';
           btn.disabled = false;
           btn.innerHTML = originalHtml;
         }
       });
     }
 
-    // ============================================================
-    //   GLOBAL PASSWORD OVERLAY
-    // ============================================================
     function showGlobalPasswordOverlay() {
       document.getElementById('globalPasswordOverlay')?.remove();
 
@@ -1102,8 +1103,7 @@
           <h5 class="fw-bold">Galeri Terproteksi</h5>
           <p class="text-muted small">Masukkan password untuk mengakses galeri publik.</p>
           <div class="input-group mb-3">
-            <input type="password" class="form-control" id="globalPasswordInput"
-                   placeholder="Password" autocomplete="off" aria-label="Password galeri">
+            <input type="password" class="form-control" id="globalPasswordInput" placeholder="Password" autocomplete="off" aria-label="Password galeri">
             <button class="btn btn-outline-secondary" type="button" id="toggleGlobalPassBtn" aria-label="Tampilkan password">
               <i class="bi bi-eye" aria-hidden="true"></i>
             </button>
@@ -1147,18 +1147,11 @@
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memeriksa...';
 
         try {
-          const result = await callApi('verifyAssetPublicPassword', { password: pass }, 'GET');
+          const result = await callApiWithTimeout('verifyAssetPublicPassword', { password: pass }, 'GET');
           if (result && result.success) {
             safeSS(() => sessionStorage.setItem(SESSION_AUTH_KEY, 'true'));
             overlay.remove();
             await loadData();
-            // Setelah loadData selesai, kalau ada folderId dari URL → navigate
-            if (STATE.lockedFolderIdFromUrl) {
-              const found = STATE.folderList.find(f => String(f.id) === String(STATE.lockedFolderIdFromUrl));
-              if (found) {
-                navigateFolder(STATE.lockedFolderIdFromUrl);
-              }
-            }
           } else {
             errDiv.style.display = 'block';
             errDiv.innerText = (result && result.error) || 'Password salah.';
@@ -1167,7 +1160,7 @@
           }
         } catch (err) {
           errDiv.style.display = 'block';
-          errDiv.innerText = 'Terjadi kesalahan: ' + (err.message || '');
+          errDiv.innerText = err.message || 'Terjadi kesalahan.';
           btn.disabled = false;
           btn.innerHTML = originalHtml;
         }
@@ -1179,24 +1172,36 @@
     // ============================================================
     async function loadData() {
       STATE.isLoading = true;
+      STATE.loadError = null;
+
+      const prevFoldersHash = computeListHash(STATE.folderList);
+      const prevAssetsHash = computeListHash(STATE.assetList);
+      const hadCache = STATE.folderList.length > 0 || STATE.assetList.length > 0;
 
       try {
-        const configRes = await callApi('getAssetPublicConfig', {}, 'GET');
+        const configRes = await callApiWithTimeout('getAssetPublicConfig', {}, 'GET');
         const configData = configRes?.data || configRes;
         STATE.globalConfig = configData;
 
-        const globalEnabled = configRes && configRes.success && configData && configData.enabled;
+        const globalEnabled = configData && (configData.enabled === true || String(configData.enabled).toLowerCase() === 'true');
 
         if (!globalEnabled) {
-          document.getElementById('assetContainer').innerHTML = `
-            <div class="empty-state">
-              <i class="bi bi-info-circle" aria-hidden="true"></i>
-              <h5>Galeri Publik Tidak Aktif</h5>
-              <p>Hubungi admin untuk informasi lebih lanjut.</p>
-            </div>`;
-          document.getElementById('sidebarContainer').style.display = 'none';
-          document.getElementById('contentContainer').classList.remove('col-md-9');
-          document.getElementById('contentContainer').classList.add('col-md-12');
+          const assetContainer = document.getElementById('assetContainer');
+          if (assetContainer) {
+            assetContainer.innerHTML = `
+              <div class="empty-state">
+                <i class="bi bi-info-circle" aria-hidden="true"></i>
+                <h5>Galeri Publik Tidak Aktif</h5>
+                <p>Hubungi admin untuk informasi lebih lanjut.</p>
+              </div>`;
+          }
+          const sidebar = document.getElementById('sidebarContainer');
+          if (sidebar) sidebar.style.display = 'none';
+          const content = document.getElementById('contentContainer');
+          if (content) {
+            content.classList.remove('col-md-9');
+            content.classList.add('col-md-12');
+          }
           STATE.isLoading = false;
           return;
         }
@@ -1205,14 +1210,15 @@
         const sessionAuth = safeSS(() => sessionStorage.getItem(SESSION_AUTH_KEY)) === 'true';
 
         if (needsGlobalPassword && !sessionAuth) {
+          document.getElementById('folderPasswordOverlay')?.remove();
           showGlobalPasswordOverlay();
           STATE.isLoading = false;
           return;
         }
 
         const [assetsRes, foldersRes] = await Promise.all([
-          callApi('getAssetList', {}, 'GET'),
-          callApi('getFolders', { all: 'true' }, 'GET'),
+          callApiWithTimeout('getAssetList', {}, 'GET'),
+          callApiWithTimeout('getFolders', { all: 'true' }, 'GET'),
         ]);
 
         const rawFolders = normalizeResult(foldersRes);
@@ -1224,7 +1230,7 @@
         setCache(CACHE_KEY_FOLDERS, STATE.folderList);
         setCache(CACHE_KEY_ASSETS, STATE.assetList);
 
-        // Kalau mode locked, cek folder dulu
+        // Locked mode check
         if (STATE.isLockedMode && STATE.currentFolderId) {
           const folder = STATE.folderList.find(f => String(f.id) === String(STATE.currentFolderId));
           if (folder) {
@@ -1232,41 +1238,76 @@
             const isUnlocked = STATE.unlockedFolders.has(String(folder.id));
             if (hasPassword && !isUnlocked) {
               renderBreadcrumb();
-              showFolderPasswordOverlay(STATE.currentFolderId);
+              if (!document.getElementById('folderPasswordOverlay')) {
+                showFolderPasswordOverlay(STATE.currentFolderId);
+              }
               STATE.isLoading = false;
               return;
             }
           } else {
-            // Folder tidak ada / tidak publik
-            document.getElementById('assetContainer').innerHTML = `
-              <div class="empty-state">
-                <i class="bi bi-folder-x" aria-hidden="true"></i>
-                <h5>Folder Tidak Tersedia</h5>
-                <p>Folder ini tidak ditemukan atau tidak dipublikasikan.</p>
-                <a href="/bisaa/public_assets.html" class="btn btn-primary rounded-pill mt-3 px-4">
-                  <i class="bi bi-grid me-1"></i>Buka Galeri Utama
-                </a>
-              </div>`;
+            const assetContainer = document.getElementById('assetContainer');
+            if (assetContainer) {
+              assetContainer.innerHTML = `
+                <div class="empty-state">
+                  <i class="bi bi-folder-x" aria-hidden="true"></i>
+                  <h5>Folder Tidak Tersedia</h5>
+                  <p>Folder "${escapeHtml(STATE.currentFolderId)}" tidak ditemukan atau tidak dipublikasikan.</p>
+                  <a href="/bisaa/public_assets.html" class="btn btn-primary rounded-pill mt-3 px-4">
+                    <i class="bi bi-grid me-1"></i>Buka Galeri Utama
+                  </a>
+                </div>`;
+            }
             STATE.isLoading = false;
             return;
           }
         }
 
+        const newFoldersHash = computeListHash(STATE.folderList);
+        const newAssetsHash = computeListHash(STATE.assetList);
+        const dataChanged = (prevFoldersHash !== newFoldersHash) || (prevAssetsHash !== newAssetsHash);
+
+        if (hadCache && !dataChanged) {
+          const assetContainer = document.getElementById('assetContainer');
+          if (assetContainer?.querySelector('.skeleton')) {
+            renderFolderList();
+            renderBreadcrumb();
+            renderAssets();
+          }
+          STATE.isLoading = false;
+          return;
+        }
+
         renderFolderList();
         renderBreadcrumb();
         renderAssets();
+
       } catch (e) {
         console.error('[PublicAssets] loadData error:', e);
-        document.getElementById('assetContainer').innerHTML = `
-          <div class="alert alert-danger text-center">
-            <i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>
-            Gagal memuat data: ${escapeHtml(e.message || 'Network error')}
-            <div class="mt-2">
-              <button class="btn btn-sm btn-outline-danger" onclick="location.reload()">
-                <i class="bi bi-arrow-clockwise me-1"></i>Coba Lagi
-              </button>
-            </div>
-          </div>`;
+        STATE.loadError = e.message || 'Koneksi terputus';
+
+        // ⚡ FIX: Jika ada cache, tetap tampilkan data cache meskipun error
+        if (hadCache) {
+          renderFolderList();
+          renderBreadcrumb();
+          renderAssets();
+          showToast('Gagal refresh: ' + STATE.loadError, 'warning');
+        } else {
+          const folderList = document.getElementById('folderList');
+          if (folderList) folderList.innerHTML = `<div class="text-center text-danger small py-3">Gagal memuat folder</div>`;
+
+          const assetContainer = document.getElementById('assetContainer');
+          if (assetContainer) {
+            assetContainer.innerHTML = `
+              <div class="alert alert-danger text-center py-4">
+                <i class="bi bi-exclamation-triangle-fill fs-2 mb-2 d-block"></i>
+                <h5 class="fw-bold">Gagal Memuat Data</h5>
+                <p class="small mb-3">${escapeHtml(STATE.loadError)}</p>
+                <button class="btn btn-sm btn-outline-danger rounded-pill px-4" onclick="location.reload()">
+                  <i class="bi bi-arrow-clockwise me-1"></i>Coba Lagi
+                </button>
+              </div>`;
+          }
+        }
       } finally {
         STATE.isLoading = false;
       }
@@ -1278,70 +1319,140 @@
     document.getElementById('downloadAllBtn')?.addEventListener('click', downloadAllInFolder);
 
     // ============================================================
-    //   BOOT
+    //   BOOT (Anti-Crash)
     // ============================================================
     (async function boot() {
-      updateNavbarMenu();
+      try {
+        if (typeof updateNavbarMenu === 'function') updateNavbarMenu();
 
-      // ⭐ Deteksi folderId di URL (support custom ID)
-      const urlParams = new URLSearchParams(window.location.search);
-      const folderIdFromUrl = String(urlParams.get('folderId') || '').trim();
+        const urlParams = new URLSearchParams(window.location.search);
+        const folderIdFromUrl = String(urlParams.get('folderId') || '').trim();
 
-      if (folderIdFromUrl) {
-        STATE.isLockedMode = true;
-        STATE.currentFolderId = folderIdFromUrl;
-        STATE.lockedFolderIdFromUrl = folderIdFromUrl;
+        if (folderIdFromUrl) {
+          STATE.isLockedMode = true;
+          STATE.currentFolderId = folderIdFromUrl;
+          STATE.lockedFolderIdFromUrl = folderIdFromUrl;
 
-        document.getElementById('sidebarContainer').style.display = 'none';
-        document.getElementById('contentContainer').classList.remove('col-md-9');
-        document.getElementById('contentContainer').classList.add('col-md-12');
+          const sidebar = document.getElementById('sidebarContainer');
+          if (sidebar) sidebar.style.display = 'none';
 
-        const titleEl = document.getElementById('pageTitle');
-        if (titleEl) {
-          titleEl.innerHTML = `<i class="bi bi-images" aria-hidden="true"></i>Galeri Folder`;
+          const content = document.getElementById('contentContainer');
+          if (content) {
+            content.classList.remove('col-md-9');
+            content.classList.add('col-md-12');
+          }
+
+          const titleEl = document.getElementById('pageTitle');
+          if (titleEl) {
+            titleEl.innerHTML = `<i class="bi bi-images" aria-hidden="true"></i>Galeri Folder`;
+          }
+
+          console.log('[PublicAssets] 🎯 Mode folder tunggal:', folderIdFromUrl);
         }
 
-        console.log('[PublicAssets] 🎯 Mode folder tunggal:', folderIdFromUrl);
-      }
+        const cachedFolders = getCache(CACHE_KEY_FOLDERS);
+        const cachedAssets = getCache(CACHE_KEY_ASSETS);
 
-      renderSkeletonFolderList();
-      renderSkeletonAssets();
+        if (cachedFolders && cachedFolders.length > 0) {
+          STATE.folderList = sortFolders(cachedFolders);
+          STATE.assetList = cachedAssets || [];
 
-      // ⚡ Instant cache render
-      const cachedFolders = getCache(CACHE_KEY_FOLDERS);
-      const cachedAssets = getCache(CACHE_KEY_ASSETS);
-
-      if (cachedFolders && cachedFolders.length > 0) {
-        STATE.folderList = sortFolders(cachedFolders);
-        STATE.assetList = cachedAssets || [];
-
-        if (STATE.isLockedMode && STATE.currentFolderId) {
-          const folder = STATE.folderList.find(f => String(f.id) === String(STATE.currentFolderId));
-          if (folder) {
-            const hasPassword = parseBool(folder.hasPassword);
-            const isUnlocked = STATE.unlockedFolders.has(String(folder.id));
-            if (hasPassword && !isUnlocked) {
-              renderBreadcrumb();
-              showFolderPasswordOverlay(STATE.currentFolderId);
-            } else {
-              renderFolderList();
-              renderBreadcrumb();
-              renderAssets();
+          if (STATE.isLockedMode && STATE.currentFolderId) {
+            const folder = STATE.folderList.find(f => String(f.id) === String(STATE.currentFolderId));
+            if (folder) {
+              const hasPassword = parseBool(folder.hasPassword);
+              const isUnlocked = STATE.unlockedFolders.has(String(folder.id));
+              if (hasPassword && !isUnlocked) {
+                renderBreadcrumb();
+                showFolderPasswordOverlay(STATE.currentFolderId);
+              } else {
+                renderFolderList();
+                renderBreadcrumb();
+                renderAssets();
+              }
             }
+          } else {
+            renderFolderList();
+            renderBreadcrumb();
+            renderAssets();
           }
         } else {
-          renderFolderList();
-          renderBreadcrumb();
-          renderAssets();
+          renderSkeletonFolderList();
+          renderSkeletonAssets();
+        }
+
+        // Safety timeout 20 detik
+        const safetyTimer = setTimeout(() => {
+          if (STATE.isLoading) {
+            console.warn('[PublicAssets] Safety timeout — loading stuck');
+            const fl = document.getElementById('folderList');
+            if (fl && !fl.querySelector('.text-danger')) {
+              fl.innerHTML = `<div class="text-center text-danger small py-3">Timeout</div>`;
+            }
+            const ac = document.getElementById('assetContainer');
+            if (ac?.querySelector('.skeleton')) {
+              ac.innerHTML = `
+                <div class="alert alert-warning text-center py-4">
+                  <i class="bi bi-clock-history fs-2 mb-2 d-block"></i>
+                  <h5 class="fw-bold">Koneksi Lambat</h5>
+                  <p class="small mb-3">Server tidak merespons dalam 20 detik.</p>
+                  <button class="btn btn-sm btn-outline-warning rounded-pill px-4" onclick="location.reload()">
+                    <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                  </button>
+                </div>`;
+            }
+          }
+        }, 20000);
+
+        await loadData();
+        clearTimeout(safetyTimer);
+
+      } catch (err) {
+        console.error("[Boot] Fatal error:", err);
+        const assetContainer = document.getElementById('assetContainer');
+        if (assetContainer) {
+          assetContainer.innerHTML = `
+            <div class="alert alert-danger m-3">
+              <h5>Terjadi Kesalahan Sistem</h5>
+              <p>${err.message}</p>
+              <button class="btn btn-primary" onclick="location.reload()">Refresh</button>
+            </div>
+          `;
         }
       }
-
-      // Fresh load
-      await loadData();
     })();
 
+    // ============================================================
+    //   DEBUG API
+    // ============================================================
+    window.__assetsDebug = {
+      getState: () => ({
+        folderCount: STATE.folderList.length,
+        assetCount: STATE.assetList.length,
+        currentFolderId: STATE.currentFolderId,
+        isLockedMode: STATE.isLockedMode,
+        unlockedFolders: Array.from(STATE.unlockedFolders),
+        isLoading: STATE.isLoading,
+        loadError: STATE.loadError,
+      }),
+      getFolders: () => STATE.folderList,
+      getAssets: () => STATE.assetList,
+      clearCache: () => {
+        safeLS(() => {
+          localStorage.removeItem(CACHE_KEY_FOLDERS);
+          localStorage.removeItem(CACHE_KEY_ASSETS);
+        });
+        console.log('[Debug] Cache cleared');
+      },
+      clearSession: () => {
+        safeSS(() => sessionStorage.removeItem(SESSION_AUTH_KEY));
+        console.log('[Debug] Session auth cleared');
+      },
+      reload: () => loadData(),
+    };
+
     console.log(
-      '%c Public Assets v28.2.0 — Custom ID Edition ',
+      '%c Public Assets v28.5.6 — Timeout Resilient Edition ',
       'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
     );
   </script>

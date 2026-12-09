@@ -253,7 +253,7 @@
     <div class="glass-card p-4 fade-up">
       <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
         <h2 class="section-title mb-0" style="border-left: none; padding-left: 0;">
-          <i class="bi bi-arrow-repeat me-2"></i>Pre-test — Kahoot Style
+          <i class="bi bi-pencil-square me-2"></i>Pre-test — Uji Pengetahuan Awal
         </h2>
         <span id="cacheIndicator" class="cache-indicator loading" aria-live="polite">
           <span class="spinner-border spinner-border-sm" style="width:10px;height:10px;border-width:1.5px;" role="status" aria-hidden="true"></span>
@@ -275,7 +275,16 @@
 
   <script type="module">
     // ============================================================
-    //   pretest.html v28.4.0 — INSTANT LOAD + AUTO UPDATE
+    //   pretest.html v28.5.4 — INSTANT LOAD + AUTO UPDATE
+    // ============================================================
+    // CHANGELOG v28.5.4 (dari v28.5.3):
+    //   ✅ FIX: Cache key konsisten dengan prefetch index.html v28.5.4
+    //          cacheKey: 'pretest_questions_public_v1' ✅
+    //   ✅ FIX: Skeleton hanya saat cold start (cache miss)
+    //   ✅ NEW: Debug API lengkap
+    //   ✅ IMPROVE: Error handling robust — cache tetap dipakai jika network fail
+    //   ✅ IMPROVE: Session recovery lebih jelas
+    //   ✅ KEEP: Semua fitur v28.5.3 (zero regression)
     // ============================================================
 
     import {
@@ -291,8 +300,11 @@
     // ============================================================
     //   CONSTANTS
     // ============================================================
+    const CACHE_KEY = 'pretest_questions_public_v1';   // ⚠️ identik dengan index.html prefetch
+    const API_ACTION = 'getPretestQuestions';
     const FORM_STATE_KEY = 'pkd_pretest_state_v2';
     const TIMER_WARNING_THRESHOLD = 10;
+    const STATE_TTL_MS = 24 * 60 * 60 * 1000;          // 24 jam
 
     // ============================================================
     //   STATE
@@ -332,7 +344,7 @@
     }
 
     // ============================================================
-    //   UTILITY — Safe localStorage
+    //   SAFE LOCALSTORAGE
     // ============================================================
     function safeLS(fn) {
       try { return fn(); } catch (e) { return null; }
@@ -361,11 +373,11 @@
       try {
         const s = JSON.parse(raw);
         // Expire after 24h
-        if (s.ts && (Date.now() - s.ts) > 24 * 60 * 60 * 1000) {
+        if (s.ts && (Date.now() - s.ts) > STATE_TTL_MS) {
           clearState();
           return null;
         }
-        // Cek apakah questionIds masih relevan dengan questions yang ada
+        // Cek apakah questionIds masih relevan (kalau soal berubah total, reset)
         if (Array.isArray(s.questionIds) && STATE.questions.length > 0) {
           const currentIds = STATE.questions.map(q => String(q.id));
           const sameSet = s.questionIds.length === currentIds.length &&
@@ -410,6 +422,9 @@
             <i class="bi bi-exclamation-triangle fs-4 d-block mb-2" aria-hidden="true"></i>
             <strong>Belum ada soal pretest yang tersedia.</strong>
             <p class="small mb-0 mt-2">Silakan hubungi admin atau coba refresh halaman.</p>
+            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill mt-3" onclick="location.reload()">
+              <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+            </button>
           </div>
         `;
         return;
@@ -449,6 +464,11 @@
                       placeholder="Masukkan alamat" required>${escapeHtml(alamat)}</textarea>
           </div>
 
+          <div class="alert alert-info small mb-3">
+            <i class="bi bi-info-circle me-1"></i>
+            Timer akan berjalan saat soal pertama tampil. Pastikan koneksi stabil.
+          </div>
+
           <div class="text-center mt-4">
             <button id="startBtn" type="button" class="btn btn-success btn-lg rounded-pill px-5">
               🚀 Mulai Pretest
@@ -480,7 +500,7 @@
         renderQuestion();
       });
 
-      // Resume quiz jika ada
+      // Resume prompt jika ada state yang belum selesai
       if (saved && !saved.isFinished && saved.started) {
         if (confirm('Anda memiliki Pretest yang belum selesai. Lanjutkan?')) {
           STATE.quiz = {
@@ -571,7 +591,7 @@
         </div>
       `;
 
-      // Bind option clicks
+      // Bind klik opsi
       c.querySelectorAll('.kahoot-option').forEach(btn => {
         btn.addEventListener('click', function () {
           if (quiz.answers[quiz.currentIndex] !== undefined) return;
@@ -589,7 +609,7 @@
         });
       });
 
-      // Next button
+      // Bind tombol next
       document.getElementById('nextBtn')?.addEventListener('click', () => {
         stopTimer();
         STATE.quiz.currentIndex++;
@@ -597,7 +617,7 @@
         renderQuestion();
       });
 
-      // Timer — only if not answered
+      // Start timer jika belum dijawab
       stopTimer();
       if (!answered) {
         let timeLeft = timerDuration;
@@ -656,6 +676,10 @@
               <div class="col-12"><strong>Alamat:</strong> ${escapeHtml(quiz.alamat || '')}</div>
             </div>
           </div>
+          <div class="alert alert-info small mb-3">
+            <i class="bi bi-info-circle me-1"></i>
+            Klik <strong>Kumpulkan Pretest</strong> untuk mengirim hasil ke server.
+          </div>
           <div class="d-flex gap-2 justify-content-center flex-wrap mt-3">
             <button id="submitBtn" type="button" class="btn btn-success btn-lg rounded-pill px-5">
               <i class="bi bi-check-circle me-1" aria-hidden="true"></i> Kumpulkan Pretest
@@ -705,7 +729,7 @@
           throw new Error((res && res.error) || 'Gagal mengirim');
         }
       } catch (err) {
-        showToast('❌ Gagal mengirim: ' + err.message, 'error');
+        showToast('❌ Gagal mengirim: ' + (err.message || 'Coba lagi'), 'error');
         btn.disabled = false;
         btn.innerHTML = original;
       } finally {
@@ -725,6 +749,7 @@
           <div class="skeleton-box" style="height:16px;width:80%;margin-bottom:10px;"></div>
           <div class="skeleton-box" style="height:16px;width:50%;margin-bottom:24px;"></div>
           <div class="skeleton-box" style="height:48px;width:100%;border-radius:50px;margin-bottom:12px;"></div>
+          <div class="skeleton-box" style="height:48px;width:100%;border-radius:50px;margin-bottom:12px;"></div>
           <div class="skeleton-box" style="height:48px;width:100%;border-radius:50px;"></div>
         </div>
       `;
@@ -742,16 +767,34 @@
 
       try { updateNavbarMenu(); } catch (e) { /* silent */ }
 
-      // Skeleton awal (instant)
-      renderSkeleton();
+      // Skeleton hanya saat benar-benar tidak ada cache
+      // (createPublicCache akan langsung render dari cache jika ada)
+      const hasCacheBefore = safeLS(() => {
+        const raw = localStorage.getItem('pkd_pub_cache_v1_' + CACHE_KEY);
+        if (!raw) return false;
+        const meta = localStorage.getItem('pkd_pub_cache_v1_' + CACHE_KEY + '_meta');
+        if (!meta) return false;
+        try {
+          const parsed = JSON.parse(meta);
+          const age = Date.now() - (parsed.timestamp || 0);
+          return age < 60 * 60 * 1000; // < 1 jam
+        } catch { return false; }
+      });
+
+      if (!hasCacheBefore) {
+        renderSkeleton();
+      }
 
       // ⚡ CREATE PUBLIC CACHE
       STATE.cacheInstance = createPublicCache({
-        cacheKey: 'pretest_questions_public_v1',
-        action: 'getPretestQuestions',
+        cacheKey: CACHE_KEY,
+        action: API_ACTION,
         params: {},
         ttlMs: 5 * 60 * 1000,
+        maxAgeMs: 60 * 60 * 1000,
         verbose: false,
+        autoBackgroundRefresh: true,
+        enableCrossTab: true,
         render: (data, meta) => {
           const normalized = Array.isArray(data) ? data : (data?.data || []);
           const questions = normalized.slice().sort((a, b) =>
@@ -763,7 +806,7 @@
 
           STATE.questions = questions;
 
-          // Kalau quiz sudah mulai, jangan render ulang form
+          // Jangan ganggu quiz yang sedang berjalan
           if (STATE.quiz && STATE.quiz.started && !STATE.quiz.isFinished) {
             if (changed) {
               console.warn('[Pretest] Questions updated mid-quiz — will apply on next restart');
@@ -789,6 +832,15 @@
       if (!STATE.cacheInstance) {
         console.error('[Pretest] Failed to create cache instance');
         setCacheIndicator('', 'Error');
+        document.getElementById('pretestContainer').innerHTML = `
+          <div class="alert alert-danger text-center">
+            <i class="bi bi-exclamation-triangle me-1"></i>
+            Gagal memuat sistem cache. Silakan refresh halaman.
+            <button type="button" class="btn btn-sm btn-outline-danger rounded-pill mt-3 d-block mx-auto" onclick="location.reload()">
+              <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+            </button>
+          </div>
+        `;
         return;
       }
 
@@ -829,12 +881,17 @@
       getCacheStats: () => STATE.cacheInstance?.getStats() || null,
       forceRefresh: () => STATE.cacheInstance?.forceRefresh(),
       clearCache: () => STATE.cacheInstance?.clearCache(),
-      resetQuizState: () => clearState(),
+      resetQuizState: () => { clearState(); console.log('Quiz state cleared'); },
+      getCacheKey: () => CACHE_KEY,
     };
 
     console.log(
-      '%c pretest.html v28.4.0 — Instant Load + Auto-Update ',
+      '%c pretest.html v28.5.4 — Instant Load + Auto-Update ',
       'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
+    );
+    console.log(
+      '%c 💡 Debug: window.__pretestDebug.getCacheStats() ',
+      'background:#0f172a;color:#fbbf24;padding:2px 6px;border-radius:4px;font-weight:600;'
     );
   </script>
 </body>

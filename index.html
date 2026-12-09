@@ -152,6 +152,23 @@
     .menu-card .card-label { font-weight: 600; font-size: 1.05rem; letter-spacing: -0.01em; margin-bottom: 0.15rem; }
     .menu-card .card-desc { font-size: 0.8rem; color: #64748b; font-weight: 400; }
 
+    /* Prefetch indicator */
+    .menu-card.prefetching::after {
+      content: '';
+      position: absolute;
+      top: 10px; right: 10px;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #2563eb;
+      animation: prefetchPulse 1s infinite;
+      box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.4);
+    }
+    @keyframes prefetchPulse {
+      0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.4); }
+      70% { box-shadow: 0 0 0 6px rgba(37, 99, 235, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+    }
+
     .total-badge-premium {
       display: inline-flex;
       align-items: center;
@@ -172,7 +189,6 @@
     .total-badge-premium i { font-size: 1.3rem; margin-right: 0.1rem; }
     .total-badge-premium .badge-number { font-weight: 700; font-size: 1.2rem; }
 
-    /* ============ CACHE INDICATOR ============ */
     .cache-indicator {
       display: inline-flex;
       align-items: center;
@@ -400,21 +416,21 @@
 
       <div class="menu-grid" id="menuGrid">
 
-        <div class="menu-card fade-up delay-1" onclick="navigateTo('pretest.html', 'pretest')" role="button" tabindex="0" aria-label="Buka Pre-test">
+        <div class="menu-card fade-up delay-1" onclick="navigateTo('pretest.html', 'pretest')" role="button" tabindex="0" aria-label="Buka Pre-test" data-prefetch-target="pretest">
           <span class="position-absolute top-0 start-100 translate-middle badge-notification" id="badge-pretest" style="display:none;">0</span>
           <div class="icon-wrapper"><i class="bi bi-pencil-square" aria-hidden="true"></i></div>
           <div class="card-label">Pre-test</div>
           <div class="card-desc">Uji pengetahuan awal</div>
         </div>
 
-        <div class="menu-card fade-up delay-1" onclick="navigateTo('posttest.html', 'posttest')" role="button" tabindex="0" aria-label="Buka Post-test">
+        <div class="menu-card fade-up delay-1" onclick="navigateTo('posttest.html', 'posttest')" role="button" tabindex="0" aria-label="Buka Post-test" data-prefetch-target="posttest">
           <span class="position-absolute top-0 start-100 translate-middle badge-notification" id="badge-posttest" style="display:none;">0</span>
           <div class="icon-wrapper"><i class="bi bi-trophy" aria-hidden="true"></i></div>
           <div class="card-label">Post-test</div>
           <div class="card-desc">Evaluasi akhir</div>
         </div>
 
-        <div class="menu-card fade-up delay-2" onclick="navigateTo('absen.html', 'absen')" role="button" tabindex="0" aria-label="Buka Absen Digital">
+        <div class="menu-card fade-up delay-2" onclick="navigateTo('absen.html', 'absen')" role="button" tabindex="0" aria-label="Buka Absen Digital" data-prefetch-target="absen">
           <span class="position-absolute top-0 start-100 translate-middle badge-notification" id="badge-absen" style="display:none;">0</span>
           <div class="icon-wrapper"><i class="bi bi-qr-code" aria-hidden="true"></i></div>
           <div class="card-label">Absen Digital</div>
@@ -428,27 +444,27 @@
           <div class="card-desc">Pendataan awal</div>
         </div>
 
-        <div class="menu-card fade-up delay-3" onclick="navigateTo('peserta.html', 'peserta')" role="button" tabindex="0" aria-label="Buka Form Peserta">
+        <div class="menu-card fade-up delay-3" onclick="navigateTo('peserta.html', 'peserta')" role="button" tabindex="0" aria-label="Buka Form Peserta" data-prefetch-target="peserta">
           <span class="position-absolute top-0 start-100 translate-middle badge-notification" id="badge-peserta" style="display:none;">0</span>
           <div class="icon-wrapper"><i class="bi bi-person-badge" aria-hidden="true"></i></div>
           <div class="card-label">Peserta</div>
           <div class="card-desc">Isi data diri</div>
         </div>
 
-        <div class="menu-card fade-up delay-3" onclick="navigateTo('materi.html', 'materi')" role="button" tabindex="0" aria-label="Buka Materi">
+        <div class="menu-card fade-up delay-3" onclick="navigateTo('materi.html', 'materi')" role="button" tabindex="0" aria-label="Buka Materi" data-prefetch-target="materi">
           <span class="position-absolute top-0 start-100 translate-middle badge-notification" id="badge-materi" style="display:none;">0</span>
           <div class="icon-wrapper"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i></div>
           <div class="card-label">Materi</div>
           <div class="card-desc">Akses modul</div>
         </div>
 
-        <div class="menu-card fade-up delay-4" onclick="navigateTo('about.html')" role="button" tabindex="0" aria-label="Buka Tentang Kami">
+        <div class="menu-card fade-up delay-4" onclick="navigateTo('about.html')" role="button" tabindex="0" aria-label="Buka Tentang Kami" data-prefetch-target="about">
           <div class="icon-wrapper"><i class="bi bi-info-circle" aria-hidden="true"></i></div>
           <div class="card-label">Tentang Kami</div>
           <div class="card-desc">Informasi PKD</div>
         </div>
 
-        <div class="menu-card fade-up delay-4" onclick="navigateTo('informasi.html', 'informasi')" role="button" tabindex="0" aria-label="Buka Informasi">
+        <div class="menu-card fade-up delay-4" onclick="navigateTo('informasi.html', 'informasi')" role="button" tabindex="0" aria-label="Buka Informasi" data-prefetch-target="informasi">
           <span class="position-absolute top-0 start-100 translate-middle badge-notification" id="badge-informasi" style="display:none;">0</span>
           <div class="icon-wrapper"><i class="bi bi-newspaper" aria-hidden="true"></i></div>
           <div class="card-label">Informasi</div>
@@ -546,7 +562,14 @@
 
   <script type="module">
     // ============================================================
-    //   index.html v28.4.0 — INSTANT LOAD + AUTO UPDATE
+    //   index.html v28.5.4 — INSTANT LOAD + MULTI-PAGE PREFETCH
+    // ============================================================
+    // CHANGELOG v28.5.4 (dari v28.5.3):
+    //   ✅ FIX: Prefetch key 'informasi' — informasi_list_v1 → informasi_public_v1
+    //          (mismatch dengan informasi.html → prefetch sebelumnya sia-sia)
+    //   ✅ NEW: Prefetch key 'kader' → kader_public_v1 (cocok dengan kader.html)
+    //   ✅ IMPROVE: Idle cascade tambah runPrefetch('informasi') + runPrefetch('kader')
+    //   ✅ KEEP: Semua fitur v28.5.3 (zero regression)
     // ============================================================
 
     import {
@@ -567,12 +590,29 @@
     const LOGIN_PATH = BASE_PATH + 'login.html';
 
     // ============================================================
+    //   PREFETCH CONFIG — v28.5.4
+    //   ⚠️ cacheKey HARUS identik dengan yang dipakai halaman tujuan.
+    //   Periksa file HTML tujuan jika mengubah cacheKey di sini.
+    // ============================================================
+    const PREFETCH_CONFIGS = {
+      peserta:  { cacheKey: 'peserta_public_bootstrap',      action: 'getPublicBootstrap',   ttlMs: 10 * 60 * 1000 },  // → peserta.html
+      about:    { cacheKey: 'about_tim_instruktur_v1',       action: 'getTimInstrukturList', ttlMs: 5 * 60 * 1000 },   // → about.html
+      posttest: { cacheKey: 'posttest_questions_public_v1',  action: 'getPosttestQuestions', ttlMs: 5 * 60 * 1000 },   // → posttest.html
+      pretest:  { cacheKey: 'pretest_questions_public_v1',   action: 'getPretestQuestions',  ttlMs: 5 * 60 * 1000 },   // → pretest.html
+      materi:   { cacheKey: 'materi_list_v1',                action: 'getMateriList',        ttlMs: 5 * 60 * 1000 },   // → materi.html
+      informasi:{ cacheKey: 'informasi_public_v1',           action: 'getInfoList',          ttlMs: 5 * 60 * 1000 },   // → informasi.html ✅ FIX
+      kader:    { cacheKey: 'kader_public_v1',               action: 'getPesertaList',       ttlMs: 5 * 60 * 1000 },   // → kader.html ✅ NEW
+    };
+
+    // ============================================================
     //   STATE
     // ============================================================
     let requireLogin = false;
     let publicFolders = [];
     let totalCacheInstance = null;
     let foldersCacheInstance = null;
+    const PREFETCH_INSTANCES = {};
+    const PREFETCH_CLEANUPS = [];
     let cacheIndicatorTimer = null;
 
     // ============================================================
@@ -756,7 +796,6 @@
       `;
       modal.show();
 
-      // Kalau belum ada cache, tunggu sebentar
       if (publicFolders.length === 0 && foldersCacheInstance) {
         try {
           await foldersCacheInstance.forceRefresh();
@@ -854,10 +893,157 @@
     })();
 
     // ============================================================
-    //   BOOT — INSTANT LOAD + AUTO UPDATE
+    //   PREFETCH SYSTEM v28.5.4 — Multi-page
+    // ============================================================
+    function initPrefetchInstances() {
+      Object.keys(PREFETCH_CONFIGS).forEach(name => {
+        const cfg = PREFETCH_CONFIGS[name];
+        try {
+          PREFETCH_INSTANCES[name] = createPublicCache({
+            cacheKey: cfg.cacheKey,
+            action: cfg.action,
+            params: {},
+            ttlMs: cfg.ttlMs,
+            maxAgeMs: 60 * 60 * 1000,
+            verbose: false,
+            autoBackgroundRefresh: false,   // prefetch = warm only, no polling
+            enableCrossTab: false,          // prefetch = warm only, no broadcast
+            render: () => { /* no-op — hanya menulis cache */ },
+            onError: (err) => {
+              console.warn(`[Index:Prefetch:${name}] error:`, err.message);
+            },
+          });
+        } catch (e) {
+          console.warn(`[Index:Prefetch:${name}] init fail:`, e.message);
+        }
+      });
+    }
+
+    function runPrefetch(name) {
+      // Absen pakai manual localStorage — bukan createPublicCache
+      if (name === 'absen') {
+        prefetchAbsenManual();
+        return;
+      }
+
+      const inst = PREFETCH_INSTANCES[name];
+      const cfg = PREFETCH_CONFIGS[name];
+      if (!inst || !cfg) return;
+
+      try {
+        const cached = inst.readCache();
+        if (cached && cached.ageMs < cfg.ttlMs) return; // sudah warm
+        inst.boot().catch(err => {
+          console.warn(`[Index:Prefetch:${name}] boot fail:`, err.message);
+        });
+      } catch (e) { /* silent */ }
+    }
+
+    // ------------------------------------------------------------
+    //   PREFETCH ABSEN — manual localStorage (absen.html kompatibel)
+    // ------------------------------------------------------------
+    async function prefetchAbsenManual() {
+      try {
+        const ts = parseInt(localStorage.getItem('pkd_absen_cache_ts') || '0', 10);
+        if (ts && Date.now() - ts < 5 * 60 * 1000) return; // sudah warm
+
+        const [sesiRes, pesertaRes, absensiRes] = await Promise.all([
+          callApi('getSesiAbsen', {}, 'GET'),
+          callApi('getPesertaList', {}, 'GET'),
+          callApi('getAbsensiList', {}, 'GET'),
+        ]);
+
+        const sesiData = sesiRes?.data || sesiRes || [];
+        const pesertaRaw = pesertaRes?.data || pesertaRes || [];
+        const pesertaData = Array.isArray(pesertaRaw)
+          ? pesertaRaw.filter(p => {
+              const s = String(p.status || '').toLowerCase().trim();
+              return s === 'approved' || s === 'active';
+            })
+          : [];
+        const absensiData = absensiRes?.data || absensiRes || [];
+
+        try {
+          localStorage.setItem('pkd_absen_cache_sesi', JSON.stringify(sesiData));
+          localStorage.setItem('pkd_absen_cache_peserta', JSON.stringify(pesertaData));
+          localStorage.setItem('pkd_absen_cache_absensi', JSON.stringify(absensiData));
+          localStorage.setItem('pkd_absen_cache_ts', String(Date.now()));
+          console.log('[Index:Prefetch:absen] ✅ manual cache warmed');
+        } catch (e) {
+          console.warn('[Index:Prefetch:absen] quota error:', e.message);
+        }
+      } catch (e) {
+        console.warn('[Index:Prefetch:absen] fail:', e.message);
+      }
+    }
+
+    function setupAllPrefetch() {
+      initPrefetchInstances();
+
+      // Attach hover/touch/focus ke menu cards dgn data-prefetch-target
+      document.querySelectorAll('[data-prefetch-target]').forEach(el => {
+        const target = el.getAttribute('data-prefetch-target');
+        if (!target) return;
+        if (target !== 'absen' && !PREFETCH_CONFIGS[target]) return;
+
+        let triggered = false;
+        const handler = () => {
+          if (triggered) return;
+          triggered = true;
+          el.classList.add('prefetching');
+          runPrefetch(target);
+          setTimeout(() => el.classList.remove('prefetching'), 2500);
+        };
+
+        el.addEventListener('mouseenter', handler, { passive: true });
+        el.addEventListener('touchstart', handler, { passive: true });
+        el.addEventListener('focus', handler, { passive: true });
+
+        PREFETCH_CLEANUPS.push(() => {
+          el.removeEventListener('mouseenter', handler);
+          el.removeEventListener('touchstart', handler);
+          el.removeEventListener('focus', handler);
+        });
+      });
+
+      // Idle warm-up cascade — sequential, hemat bandwidth
+      // Timing: 2s → peserta → 2.8s → pretest+posttest → 3.6s → about+informasi+absen
+      //         → 4.4s → kader
+      setTimeout(async () => {
+        runPrefetch('peserta');
+        await new Promise(r => setTimeout(r, 800));
+
+        runPrefetch('pretest');
+        runPrefetch('posttest');
+        await new Promise(r => setTimeout(r, 800));
+
+        runPrefetch('about');
+        runPrefetch('informasi');
+        prefetchAbsenManual();
+        await new Promise(r => setTimeout(r, 800));
+
+        runPrefetch('kader');
+        runPrefetch('materi');
+        console.log('[Index:Prefetch] ✅ Idle cascade done');
+      }, 2000);
+
+      console.log('[Index:Prefetch] ✅ Multi-page prefetch active');
+    }
+
+    function destroyAllPrefetch() {
+      Object.values(PREFETCH_INSTANCES).forEach(inst => {
+        try { inst?.destroy(); } catch (e) {}
+      });
+      Object.keys(PREFETCH_INSTANCES).forEach(k => delete PREFETCH_INSTANCES[k]);
+      PREFETCH_CLEANUPS.forEach(fn => { try { fn(); } catch (e) {} });
+      PREFETCH_CLEANUPS.length = 0;
+    }
+
+    // ============================================================
+    //   BOOT — INSTANT LOAD + AUTO UPDATE + PREFETCH
     // ============================================================
     (async function boot() {
-      // Navbar + login mode + WA contact (parallel-safe)
+      // Navbar + WA contact (parallel-safe)
       updateNavbarMenu();
       updateWAContact();
 
@@ -925,7 +1111,10 @@
         },
       });
 
-      // Boot kedua cache paralel
+      // ⚡ PREFETCH: Multi-page
+      setupAllPrefetch();
+
+      // Boot kedua cache utama paralel (prefetch jalan sendiri di idle cascade)
       await Promise.allSettled([
         totalCacheInstance.boot(),
         foldersCacheInstance.boot(),
@@ -944,6 +1133,7 @@
           catch (e) { /* silent */ }
         }
       });
+      destroyAllPrefetch();
       if (cacheIndicatorTimer) {
         clearTimeout(cacheIndicatorTimer);
         cacheIndicatorTimer = null;
@@ -956,6 +1146,9 @@
     window.__indexDebug = {
       getTotalCacheStats: () => totalCacheInstance?.getStats() || null,
       getFoldersCacheStats: () => foldersCacheInstance?.getStats() || null,
+      getPrefetchStats: (name) => PREFETCH_INSTANCES[name]?.getStats() || null,
+      getAllPrefetchNames: () => Object.keys(PREFETCH_INSTANCES),
+      getPrefetchConfig: () => Object.assign({}, PREFETCH_CONFIGS),
       getPublicFolders: () => publicFolders,
       forceRefresh: async () => {
         await Promise.allSettled([
@@ -963,11 +1156,38 @@
           foldersCacheInstance?.forceRefresh(),
         ]);
       },
+      triggerPrefetch: (name) => runPrefetch(name),
+      clearAbsenCache: () => {
+        try {
+          localStorage.removeItem('pkd_absen_cache_sesi');
+          localStorage.removeItem('pkd_absen_cache_peserta');
+          localStorage.removeItem('pkd_absen_cache_absensi');
+          localStorage.removeItem('pkd_absen_cache_ts');
+          console.log('[Debug] Absen cache cleared');
+        } catch (e) {}
+      },
+      // Inspect semua cache key yang sedang terisi
+      inspectLocalStorage: () => {
+        const result = {};
+        try {
+          Object.keys(localStorage).forEach(k => {
+            if (k.startsWith('pkd_pub_cache_') || k.startsWith('pkd_absen_cache_')) {
+              const val = localStorage.getItem(k);
+              result[k] = (val || '').substring(0, 80) + (val && val.length > 80 ? '...' : '');
+            }
+          });
+        } catch (e) {}
+        return result;
+      },
     };
 
     console.log(
-      '%c index.html v28.4.0 — Instant Load + Auto-Update ',
+      '%c index.html v28.5.4 — Instant Load + Multi-Page Prefetch ',
       'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
+    );
+    console.log(
+      '%c 💡 Debug: window.__indexDebug.getAllPrefetchNames() ',
+      'background:#0f172a;color:#fbbf24;padding:2px 6px;border-radius:4px;font-weight:600;'
     );
   </script>
 </body>
