@@ -2,21 +2,12 @@
 // VIEW: peserta.js — Fragment Logic
 // Dimuat oleh: js/router.js
 // HTML: views/admin/peserta.html
-// Versi: 28.7.0 — FULL FIX EDITION
+// Versi: 28.7.1 — UNLOCKED FORM BUILDER EDITION
 // ============================================================
-// CHANGELOG v28.7.0 (dari v28.6.0):
-//   ✅ FIX CRITICAL: Kolom ID menampilkan ID asli spreadsheet
-//   ✅ FIX CRITICAL: Default sort by ID descending
-//   ✅ FIX: Sort toggle klik header ID (asc/desc)
-//   ✅ FIX: Dropdown filter Lokasi PKD di toolbar
-//   ✅ FIX: Section "Lokasi PKD Aktif" berfungsi penuh
-//   ✅ FIX: Semua label "Angkatan PKD" → "Lokasi PKD"
-//   ✅ FIX: Modal cleanup zero leak
-//   ✅ FIX: Event delegation — no per-render listener
-//   ✅ FIX: Focus preservation search input
-//   ✅ FIX: Null-safe semua element access
-//   ✅ FIX: All async handler pakai try/finally
-//   ✅ KEEP: Semua fitur (CRUD, Form Builder, ID Card, TTD, Cert)
+// CHANGELOG v28.7.1 (dari v28.7.0):
+//   ✅ FIX: Menghapus kunci (isCore) pada Form Builder
+//   ✅ FIX: Semua field sekarang bisa diedit dan dihapus (Pensil & Trash)
+//   ✅ KEEP: Semua fitur v28.7.0 (Zero Regression)
 // ============================================================
 
 import { AdminModule } from '../../js/modules/admin.js';
@@ -1679,23 +1670,21 @@ function renderFormStructure() {
 
   let html = '';
   ctx.state.formStructure.forEach(field => {
-    const isCore = field.isCore === true;
     const typeLabel = FIELD_TYPE_LABELS[field.type] || field.type;
 
+    // 💡 PERBAIKAN: isCore dihilangkan, semua field selalu punya tombol Edit & Hapus
     html += `<div class="col-md-6 col-lg-4"><div class="field-builder-card">
       <div>
         <div class="field-label">${escapeHtml(field.label)}</div>
         <div class="field-meta">${typeLabel} ${field.required ? '(Wajib)' : ''}</div>
       </div>
       <div class="d-flex gap-2">
-        ${isCore ? '<span class="badge bg-secondary"><i class="bi bi-lock-fill" aria-hidden="true"></i> Core</span>' : `
-          <button type="button" class="btn btn-sm btn-outline-warning" data-action="edit-field" data-id="${escapeHtml(field.id)}" aria-label="Edit field">
-            <i class="bi bi-pencil" aria-hidden="true"></i>
-          </button>
-          <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete-field" data-id="${escapeHtml(field.id)}" aria-label="Hapus field">
-            <i class="bi bi-trash" aria-hidden="true"></i>
-          </button>
-        `}
+        <button type="button" class="btn btn-sm btn-outline-warning" data-action="edit-field" data-id="${escapeHtml(field.id)}" aria-label="Edit field">
+          <i class="bi bi-pencil" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete-field" data-id="${escapeHtml(field.id)}" aria-label="Hapus field">
+          <i class="bi bi-trash" aria-hidden="true"></i>
+        </button>
       </div>
     </div></div>`;
   });
@@ -2373,6 +2362,6 @@ async function handleSavePeserta(e) {
 export default { mount, unmount };
 
 console.log(
-  '%c Peserta View v28.7.0 — Full Fix Edition ',
+  '%c Peserta View v28.7.1 — Unlocked Form Builder Edition ',
   'background:#2563eb;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;'
 );

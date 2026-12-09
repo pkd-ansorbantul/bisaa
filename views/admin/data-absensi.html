@@ -1,170 +1,627 @@
 <!-- ============================================================
-     views/admin/data-absensi.html — v28.2.0 FINAL EDITION
-     ============================================================
-     CHANGELOG v28.2.0 (dari v28.1.0):
-     ✅ FIX CRITICAL: Tombol Realtime + Refresh + Suara MUNCUL
-     ✅ FIX: Layout toolbar 2-row responsive (filter row + action row)
-     ✅ FIX: Semua tombol pakai type="button" (cegah form submit)
-     ✅ FIX: ARIA labels lengkap (aria-pressed, aria-label, aria-live)
-     ✅ FIX: Cache status position (paling kanan, align-self-center)
-     ✅ KEEP: Semua filter, stats, table, modal v28.1.0
+     views/admin/data-absensi.html — v29.1.0 FULL FIX A4 + SIGNPAD & QR TTD
      ============================================================ -->
 
-<h2 class="section-title">
-  <i class="bi bi-table me-2" aria-hidden="true"></i>Manajemen Data Absensi
-</h2>
+<style>
+  .data-absen-toolbar-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 0.9rem 1rem;
+  }
+
+  /* ============ VERIFIKASI TTD DIGITAL (HASIL SCAN QR) ============ */
+  .ttd-verify-overlay {
+    max-width: 640px;
+    margin: 1.5rem auto;
+  }
+  .ttd-verify-card {
+    background: #ffffff;
+    border: 1px solid #d1fae5;
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: 0 14px 35px rgba(15, 23, 42, 0.08);
+  }
+  .ttd-verify-banner {
+    background: linear-gradient(135deg, #065f46 0%, #047857 100%);
+    color: #ffffff;
+    padding: 1.5rem 1.75rem;
+    text-align: center;
+  }
+  .ttd-verify-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 0.35rem 0.9rem;
+    border-radius: 999px;
+    margin-bottom: 0.75rem;
+  }
+  .ttd-verify-statement {
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #064e3b;
+    border-radius: 14px;
+    padding: 1rem 1.15rem;
+    font-size: 0.95rem;
+    line-height: 1.55;
+    text-align: center;
+    font-weight: 600;
+  }
+
+  /* ============ LAPORAN TTD — A4 DEFAULT & PRINT ============ */
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  .laporan-ttd-sheet {
+    background: #ffffff;
+    color: #111827;
+    width: 100%;
+    max-width: 210mm;
+    min-height: 272mm;
+    margin: 0 auto;
+    padding: 20px 24px;
+    border-radius: 8px;
+    font-family: 'Inter', system-ui, sans-serif;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+  }
+  .laporan-ttd-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    padding-bottom: 12px;
+  }
+  .laporan-ttd-logo {
+    height: 62px;
+    width: auto;
+    object-fit: contain;
+  }
+  .laporan-ttd-instansi {
+    text-align: right;
+    line-height: 1.35;
+  }
+  .laporan-ttd-instansi-title {
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: #111827;
+  }
+  .laporan-ttd-instansi-sub {
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: #374151;
+  }
+  .laporan-ttd-title-wrap {
+    text-align: center;
+    margin: 12px 0 14px;
+  }
+  .laporan-ttd-title {
+    font-size: 1.1rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    margin: 0;
+    color: #111827;
+  }
+  .laporan-ttd-exported {
+    font-size: 0.78rem;
+    color: #6b7280;
+    margin-top: 4px;
+  }
+  .laporan-ttd-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+  }
+  .laporan-ttd-table thead th {
+    background: #1f3a36;
+    color: #ffffff;
+    font-weight: 600;
+    padding: 8px 10px;
+    border: 1px solid #cbd5e1;
+    text-align: left;
+    vertical-align: middle;
+  }
+  .laporan-ttd-table thead th.col-no {
+    width: 46px;
+    text-align: center;
+  }
+  .laporan-ttd-table thead th.col-ttd {
+    width: 115px;
+    text-align: center;
+  }
+  .laporan-ttd-table tbody td {
+    padding: 6px 10px;
+    border: 1px solid #d1d5db;
+    vertical-align: middle;
+    color: #1f2937;
+  }
+  .laporan-ttd-table tbody tr:nth-child(even) {
+    background: #f9fafb;
+  }
+  .laporan-ttd-table tbody td.col-no {
+    text-align: center;
+    color: #4b5563;
+  }
+  .laporan-ttd-table tbody td.col-ttd {
+    text-align: center;
+    padding: 4px 6px;
+    width: 115px;
+  }
+  .laporan-ttd-img {
+    max-height: 34px;
+    max-width: 96px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    display: inline-block;
+  }
+
+  /* ============ BLOK TTD QR KOORDINATOR INSTRUKTUR (KANAN BAWAH) ============ */
+  .laporan-ttd-sign-row {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 22px;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .laporan-ttd-sign-box {
+    width: 275px;
+    text-align: center;
+    font-size: 0.82rem;
+    line-height: 1.35;
+    color: #111827;
+  }
+  .laporan-ttd-sign-role {
+    color: #374151;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .laporan-ttd-qr-wrap {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin: 6px auto 8px;
+    padding: 6px;
+    width: 96px;
+    height: 96px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #ffffff;
+  }
+  .laporan-ttd-qr-img {
+    width: 82px;
+    height: 82px;
+    object-fit: contain;
+    display: block;
+  }
+  .laporan-ttd-sign-name {
+    font-weight: 700;
+    text-decoration: underline;
+    color: #111827;
+  }
+  .laporan-ttd-sign-caption {
+    font-size: 0.72rem;
+    color: #6b7280;
+    margin-top: 2px;
+  }
+
+  .laporan-ttd-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: auto;
+    padding-top: 12px;
+    font-size: 0.76rem;
+    color: #6b7280;
+  }
+
+  @media print {
+    body * {
+      visibility: hidden !important;
+    }
+    #laporanTtdPrintArea,
+    #laporanTtdPrintArea * {
+      visibility: visible !important;
+    }
+    #laporanTtdPrintArea {
+      position: static !important;
+      width: 100% !important;
+      max-width: none !important;
+      min-height: auto !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      background: #ffffff !important;
+      box-shadow: none !important;
+      border-radius: 0 !important;
+    }
+  }
+</style>
 
 <!-- ========================================================== -->
-<!-- TOOLBAR — ROW 1: FILTER                                    -->
+<!-- PANEL VERIFIKASI OTOMATIS SAAT QR DI-SCAN                  -->
 <!-- ========================================================== -->
-<div class="row g-2 mb-3 align-items-end">
-  <div class="col-lg-4 col-md-6">
-    <label class="form-label small fw-semibold mb-1" for="filterSesi">Filter Sesi</label>
-    <select class="form-select" id="filterSesi" aria-label="Filter sesi absen">
-      <option value="">Semua Sesi</option>
-    </select>
+<div id="ttdVerifySection" class="d-none"></div>
+
+<!-- ========================================================== -->
+<!-- TAMPILAN UTAMA MANAJEMEN DATA ABSENSI                      -->
+<!-- ========================================================== -->
+<div id="dataAbsensiMainSection">
+  <h2 class="section-title">
+    <i class="bi bi-table me-2" aria-hidden="true"></i>Manajemen Data Absensi
+  </h2>
+
+  <!-- TOOLBAR — ROW 1: FILTER (SESI, LOKASI PKD, TANGGAL) -->
+  <div class="data-absen-toolbar-card mb-3">
+    <div class="row g-2 align-items-end">
+      <div class="col-lg-3 col-md-6">
+        <label class="form-label small fw-semibold mb-1" for="filterSesi">
+          <i class="bi bi-calendar2-check me-1" aria-hidden="true"></i>Filter Sesi
+        </label>
+        <select class="form-select" id="filterSesi" aria-label="Filter sesi absen">
+          <option value="">Semua Sesi</option>
+        </select>
+      </div>
+
+      <div class="col-lg-3 col-md-6">
+        <label class="form-label small fw-semibold mb-1" for="filterLokasi">
+          <i class="bi bi-geo-alt me-1" aria-hidden="true"></i>Filter Lokasi PKD
+        </label>
+        <select class="form-select" id="filterLokasi" aria-label="Filter lokasi PKD">
+          <option value="">Semua Lokasi PKD</option>
+        </select>
+      </div>
+
+      <div class="col-lg-2 col-md-6">
+        <label class="form-label small fw-semibold mb-1" for="filterTanggal">
+          <i class="bi bi-calendar-event me-1" aria-hidden="true"></i>Filter Tanggal
+        </label>
+        <input type="date" class="form-control" id="filterTanggal" aria-label="Filter tanggal absen">
+      </div>
+
+      <div class="col-lg-4 col-md-6">
+        <label class="form-label small fw-semibold mb-1 d-none d-lg-block">&nbsp;</label>
+        <div class="d-flex gap-2 flex-wrap align-items-center">
+          <button type="button" class="btn btn-primary" id="applyFilterBtn" aria-label="Terapkan filter">
+            <i class="bi bi-funnel" aria-hidden="true"></i> Terapkan
+          </button>
+          <button type="button" class="btn btn-outline-secondary" id="resetFilterBtn" aria-label="Reset filter">
+            <i class="bi bi-x-circle" aria-hidden="true"></i> Reset
+          </button>
+          <button type="button" class="btn btn-outline-primary" id="lokasiMenuBtn" aria-label="Menu tambahan Lokasi PKD">
+            <i class="bi bi-geo-alt-fill" aria-hidden="true"></i> Lokasi PKD
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
-  <div class="col-lg-3 col-md-6">
-    <label class="form-label small fw-semibold mb-1" for="filterTanggal">Filter Tanggal</label>
-    <input type="date" class="form-control" id="filterTanggal" aria-label="Filter tanggal absen">
+
+  <!-- TOOLBAR — ROW 2: ACTIONS -->
+  <div class="row g-2 mb-3">
+    <div class="col-12">
+      <div class="d-flex gap-2 flex-wrap align-items-center">
+
+        <!-- Buat Laporan TTD -->
+        <button type="button" class="btn btn-primary" id="buatLaporanTtdBtn" aria-label="Buat laporan TTD">
+          <i class="bi bi-file-earmark-text" aria-hidden="true"></i> Buat Laporan TTD
+        </button>
+
+        <!-- Menu TTD Digital & Signpad -->
+        <button type="button" class="btn btn-dark" id="menuTtdDigitalBtn" aria-label="Menu TTD Digital & Signpad">
+          <i class="bi bi-qr-code-scan" aria-hidden="true"></i> TTD Digital &amp; Signpad
+        </button>
+
+        <!-- Export CSV -->
+        <button type="button" class="btn btn-outline-success" id="exportDataBtn" aria-label="Ekspor CSV">
+          <i class="bi bi-download" aria-hidden="true"></i> Ekspor CSV
+        </button>
+
+        <!-- REALTIME toggle -->
+        <button type="button" class="btn btn-outline-info" id="toggleRealtimeBtn"
+                title="Mode realtime — auto refresh tiap 10 detik"
+                aria-label="Toggle realtime mode"
+                aria-pressed="false">
+          <i class="bi bi-broadcast" id="toggleRealtimeIcon" aria-hidden="true"></i>
+          <span id="toggleRealtimeLabel" class="ms-1">Realtime OFF</span>
+        </button>
+
+        <!-- Refresh Manual -->
+        <button type="button" class="btn btn-outline-secondary" id="refreshDataBtn"
+                title="Segarkan data sekali"
+                aria-label="Refresh data manual">
+          <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh
+        </button>
+
+        <!-- SUARA ON/OFF -->
+        <button type="button" class="btn btn-success" id="toggleVoiceBtn"
+                title="Notifikasi suara saat peserta absen"
+                aria-label="Toggle notifikasi suara"
+                aria-pressed="true">
+          <i class="bi bi-volume-up-fill" id="toggleVoiceIcon" aria-hidden="true"></i>
+          <span id="toggleVoiceLabel" class="ms-1">Suara ON</span>
+        </button>
+
+        <!-- Cache Status -->
+        <span id="cacheStatus" class="cache-status ms-auto" aria-live="polite">Memuat…</span>
+      </div>
+    </div>
   </div>
-  <div class="col-lg-5 col-md-12">
-    <label class="form-label small fw-semibold mb-1 d-none d-lg-block">&nbsp;</label>
-    <div class="d-flex gap-2 flex-wrap align-items-center">
-      <button type="button" class="btn btn-primary" id="applyFilterBtn" aria-label="Terapkan filter">
-        <i class="bi bi-funnel" aria-hidden="true"></i> Terapkan
-      </button>
-      <button type="button" class="btn btn-outline-secondary" id="resetFilterBtn" aria-label="Reset filter">
-        <i class="bi bi-x-circle" aria-hidden="true"></i> Reset
-      </button>
+
+  <!-- SEARCH BAR -->
+  <div class="row mb-3">
+    <div class="col-md-6">
+      <div class="input-group">
+        <span class="input-group-text bg-white border-end-0">
+          <i class="bi bi-search text-muted" aria-hidden="true"></i>
+        </span>
+        <input type="text" class="form-control border-start-0" id="searchInput"
+               placeholder="Cari nama peserta, lokasi PKD, atau sesi…" autocomplete="off"
+               aria-label="Cari data absensi">
+      </div>
+    </div>
+  </div>
+
+  <!-- STATISTIK ROW -->
+  <div class="row g-2 mb-4" id="statsRow" aria-live="polite">
+    <div class="col-6 col-md-3">
+      <div class="stat-mini" style="background:#fff;border-radius:16px;padding:1rem;text-align:center;border:1px solid #e2e8f0;">
+        <div class="num" id="statTotal" style="font-size:1.8rem;font-weight:700;color:#2563eb;">-</div>
+        <div class="lbl" style="font-size:0.72rem;color:#64748b;text-transform:uppercase;">Total Kehadiran</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="stat-mini" style="background:#fff;border-radius:16px;padding:1rem;text-align:center;border:1px solid #e2e8f0;">
+        <div class="num" id="statPeserta" style="font-size:1.8rem;font-weight:700;color:#16a34a;">-</div>
+        <div class="lbl" style="font-size:0.72rem;color:#64748b;text-transform:uppercase;">Peserta Unik</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="stat-mini" style="background:#fff;border-radius:16px;padding:1rem;text-align:center;border:1px solid #e2e8f0;">
+        <div class="num" id="statLokasi" style="font-size:1.8rem;font-weight:700;color:#0891b2;">-</div>
+        <div class="lbl" style="font-size:0.72rem;color:#64748b;text-transform:uppercase;">Lokasi PKD</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="stat-mini" style="background:#fff;border-radius:16px;padding:1rem;text-align:center;border:1px solid #e2e8f0;">
+        <div class="num" id="statHariIni" style="font-size:1.8rem;font-weight:700;color:#8b5cf6;">-</div>
+        <div class="lbl" style="font-size:0.72rem;color:#64748b;text-transform:uppercase;">Absen Hari Ini</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABLE CONTAINER -->
+  <div id="absensiTableContainer" class="table-container" aria-live="polite">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle">
+        <thead class="table-light">
+          <tr>
+            <th style="width:50px;"><div class="skeleton-box" style="height:20px;width:20px;"></div></th>
+            <th><div class="skeleton-box" style="height:20px;width:100px;"></div></th>
+            <th><div class="skeleton-box" style="height:20px;width:100px;"></div></th>
+            <th><div class="skeleton-box" style="height:20px;width:100px;"></div></th>
+            <th><div class="skeleton-box" style="height:20px;width:100px;"></div></th>
+            <th><div class="skeleton-box" style="height:20px;width:100px;"></div></th>
+            <th style="width:110px;"><div class="skeleton-box" style="height:20px;width:80px;"></div></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td colspan="7" class="text-center py-5">
+              <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Memuat data absensi…</span>
+              </div>
+              <p class="mt-2 text-muted small mb-0">Memuat data absensi…</p>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </div>
 </div>
 
 <!-- ========================================================== -->
-<!-- TOOLBAR — ROW 2: ACTIONS (Realtime, Refresh, Suara, Export) -->
+<!-- MODAL: TTD DIGITAL & SIGNPAD KHUSUS (QR PENGESAHAN)        -->
 <!-- ========================================================== -->
-<div class="row g-2 mb-3">
-  <div class="col-12">
-    <div class="d-flex gap-2 flex-wrap align-items-center">
-
-      <!-- Export CSV -->
-      <button type="button" class="btn btn-outline-success" id="exportDataBtn" aria-label="Ekspor CSV">
-        <i class="bi bi-download" aria-hidden="true"></i> Ekspor CSV
-      </button>
-
-      <!-- ⭐ REALTIME toggle -->
-      <button type="button" class="btn btn-outline-info" id="toggleRealtimeBtn"
-              title="Mode realtime — auto refresh tiap 10 detik"
-              aria-label="Toggle realtime mode"
-              aria-pressed="false">
-        <i class="bi bi-broadcast" id="toggleRealtimeIcon" aria-hidden="true"></i>
-        <span id="toggleRealtimeLabel" class="ms-1">Realtime OFF</span>
-      </button>
-
-      <!-- Refresh Manual -->
-      <button type="button" class="btn btn-outline-secondary" id="refreshDataBtn"
-              title="Segarkan data sekali"
-              aria-label="Refresh data manual">
-        <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh
-      </button>
-
-      <!-- ⭐ SUARA ON/OFF -->
-      <button type="button" class="btn btn-success" id="toggleVoiceBtn"
-              title="Notifikasi suara saat peserta absen"
-              aria-label="Toggle notifikasi suara"
-              aria-pressed="true">
-        <i class="bi bi-volume-up-fill" id="toggleVoiceIcon" aria-hidden="true"></i>
-        <span id="toggleVoiceLabel" class="ms-1">Suara ON</span>
-      </button>
-
-      <!-- Cache Status -->
-      <span id="cacheStatus" class="cache-status ms-auto" aria-live="polite">Memuat…</span>
-    </div>
-  </div>
-</div>
-
-<!-- ========================================================== -->
-<!-- SEARCH BAR                                                 -->
-<!-- ========================================================== -->
-<div class="row mb-3">
-  <div class="col-md-6">
-    <div class="input-group">
-      <span class="input-group-text bg-white border-end-0">
-        <i class="bi bi-search text-muted" aria-hidden="true"></i>
-      </span>
-      <input type="text" class="form-control border-start-0" id="searchInput"
-             placeholder="Cari nama peserta atau sesi…" autocomplete="off"
-             aria-label="Cari data absensi">
-    </div>
-  </div>
-</div>
-
-<!-- ========================================================== -->
-<!-- STATISTIK ROW                                              -->
-<!-- ========================================================== -->
-<div class="row g-2 mb-4" id="statsRow" aria-live="polite">
-  <div class="col-6 col-md-3">
-    <div class="stat-mini" style="background:#fff;border-radius:16px;padding:1rem;text-align:center;border:1px solid #e2e8f0;">
-      <div class="num" id="statTotal" style="font-size:1.8rem;font-weight:700;color:#2563eb;">-</div>
-      <div class="lbl" style="font-size:0.72rem;color:#64748b;text-transform:uppercase;">Total Kehadiran</div>
-    </div>
-  </div>
-  <div class="col-6 col-md-3">
-    <div class="stat-mini" style="background:#fff;border-radius:16px;padding:1rem;text-align:center;border:1px solid #e2e8f0;">
-      <div class="num" id="statPeserta" style="font-size:1.8rem;font-weight:700;color:#16a34a;">-</div>
-      <div class="lbl" style="font-size:0.72rem;color:#64748b;text-transform:uppercase;">Peserta Unik</div>
-    </div>
-  </div>
-  <div class="col-6 col-md-3">
-    <div class="stat-mini" style="background:#fff;border-radius:16px;padding:1rem;text-align:center;border:1px solid #e2e8f0;">
-      <div class="num" id="statSesi" style="font-size:1.8rem;font-weight:700;color:#f59e0b;">-</div>
-      <div class="lbl" style="font-size:0.72rem;color:#64748b;text-transform:uppercase;">Sesi Terpakai</div>
-    </div>
-  </div>
-  <div class="col-6 col-md-3">
-    <div class="stat-mini" style="background:#fff;border-radius:16px;padding:1rem;text-align:center;border:1px solid #e2e8f0;">
-      <div class="num" id="statHariIni" style="font-size:1.8rem;font-weight:700;color:#8b5cf6;">-</div>
-      <div class="lbl" style="font-size:0.72rem;color:#64748b;text-transform:uppercase;">Absen Hari Ini</div>
-    </div>
-  </div>
-</div>
-
-<!-- ========================================================== -->
-<!-- TABLE CONTAINER                                            -->
-<!-- ========================================================== -->
-<div id="absensiTableContainer" class="table-container" aria-live="polite">
-  <!-- Skeleton initial -->
-  <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="table-light">
-        <tr>
-          <th style="width:50px;">
-            <div class="skeleton-box" style="height:20px;width:20px;"></div>
-          </th>
-          <th><div class="skeleton-box" style="height:20px;width:100px;"></div></th>
-          <th><div class="skeleton-box" style="height:20px;width:100px;"></div></th>
-          <th><div class="skeleton-box" style="height:20px;width:100px;"></div></th>
-          <th><div class="skeleton-box" style="height:20px;width:100px;"></div></th>
-          <th style="width:110px;">
-            <div class="skeleton-box" style="height:20px;width:80px;"></div>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td colspan="6" class="text-center py-5">
-            <div class="spinner-border text-primary" role="status">
-              <span class="visually-hidden">Memuat data absensi…</span>
+<div class="modal fade" id="ttdDigitalModal" tabindex="-1"
+     aria-labelledby="ttdDigitalModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow-lg">
+      <div class="modal-header bg-dark text-white border-0 rounded-top-4">
+        <h5 class="modal-title" id="ttdDigitalModalLabel">
+          <i class="bi bi-qr-code-scan me-2" aria-hidden="true"></i>TTD Digital &amp; Signpad — Pengesahan QR
+        </h5>
+        <button type="button" class="btn-close btn-close-white"
+                data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="row g-4 align-items-center">
+          <div class="col-md-7">
+            <div class="mb-3">
+              <label class="form-label small fw-semibold" for="ttdSignerName">Nama Penanda Tangan</label>
+              <input type="text" class="form-control" id="ttdSignerName" value="Cahyo Galih Saputro">
             </div>
-            <p class="mt-2 text-muted small mb-0">Memuat data absensi…</p>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+            <div class="mb-3">
+              <label class="form-label small fw-semibold" for="ttdSignerRole">Jabatan / Keterangan Pengesahan</label>
+              <input type="text" class="form-control" id="ttdSignerRole"
+                     value="Koordinator Tim Instruktur PC GP Ansor Kabupaten Bantul">
+            </div>
+            <div class="mb-3">
+              <label class="form-label small fw-semibold" for="ttdDocSubject">Perihal / Sesi &amp; Lokasi PKD</label>
+              <input type="text" class="form-control" id="ttdDocSubject"
+                     placeholder="Otomatis mengikuti filter Sesi & Lokasi PKD">
+            </div>
+            <div class="mb-0">
+              <label class="form-label small fw-semibold" for="ttdDocNumber">Nomor / Kode Dokumen (Opsional)</label>
+              <input type="text" class="form-control" id="ttdDocNumber"
+                     placeholder="Contoh: 012/PC-XI/TI-PKD/XII/2026">
+            </div>
+          </div>
+
+          <div class="col-md-5 text-center">
+            <div class="p-3 border rounded-4 bg-light">
+              <div class="small fw-semibold text-muted mb-2">Pratinjau QR TTD Digital</div>
+              <div class="bg-white p-2 d-inline-block rounded-3 border shadow-sm">
+                <img id="ttdDigitalQrPreview" src="" alt="QR TTD Digital"
+                     style="width:170px;height:170px;object-fit:contain;">
+              </div>
+              <div class="fw-bold mt-2 small" id="ttdPreviewSignerLabel">Cahyo Galih Saputro</div>
+              <div class="text-muted" style="font-size:0.75rem;" id="ttdPreviewRoleLabel">
+                Koordinator Tim Instruktur PC GP Ansor Kabupaten Bantul
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kolom TTD Digital Khusus (Cahyo Galih Saputro -> QR TTD) -->
+        <div class="mt-3 pt-3 border-top">
+          <div class="row g-3 align-items-center">
+            <div class="col-md-7">
+              <label class="form-label small fw-semibold mb-1" for="ttdKhususCahyoInput">
+                <i class="bi bi-pen-fill me-1 text-success" aria-hidden="true"></i>
+                Kolom TTD Digital Khusus — Cahyo Galih Saputro
+              </label>
+              <input type="text" class="form-control" id="ttdKhususCahyoInput"
+                     value="TTD DIGITAL SAH — CAHYO GALIH SAPUTRO (KOORDINATOR TIM INSTRUKTUR PC GP ANSOR BANTUL)"
+                     placeholder="Catatan/kode TTD digital khusus Cahyo Galih Saputro">
+              <div class="form-text">
+                Setiap perubahan pada kolom TTD Digital khusus ini otomatis membentuk ulang <strong>QR TTD</strong>.
+              </div>
+            </div>
+            <div class="col-md-5">
+              <div class="d-flex align-items-center gap-3 p-2 border rounded-3 bg-white">
+                <img id="ttdKhususQrImg" src="" alt="QR TTD Khusus Cahyo Galih Saputro"
+                     style="width:78px;height:78px;object-fit:contain;flex-shrink:0;">
+                <div class="small lh-sm">
+                  <div class="fw-bold text-dark">QR TTD Terbentuk</div>
+                  <div class="text-muted" id="ttdKhususQrSummary" style="font-size:0.74rem;">
+                    Cahyo Galih Saputro
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Signpad Tanda Tangan Langsung -->
+        <div class="mt-3 pt-3 border-top">
+          <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+            <label class="form-label small fw-semibold mb-0" for="ttdSignpadCanvas">
+              <i class="bi bi-vector-pen me-1 text-primary" aria-hidden="true"></i>
+              Signpad Tanda Tangan Langsung — Cahyo Galih Saputro
+            </label>
+            <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-3" id="clearSignpadBtn">
+              <i class="bi bi-eraser me-1" aria-hidden="true"></i>Bersihkan Signpad
+            </button>
+          </div>
+
+          <div class="row g-3 align-items-center">
+            <div class="col-md-8">
+              <div class="border rounded-3 bg-white overflow-hidden" style="touch-action:none;">
+                <canvas id="ttdSignpadCanvas" width="480" height="140"
+                        style="width:100%;height:140px;display:block;cursor:crosshair;"></canvas>
+              </div>
+              <div class="form-text">
+                Goreskan tanda tangan di area signpad di atas (mendukung layar sentuh / stylus / mouse).
+              </div>
+            </div>
+            <div class="col-md-4 text-center">
+              <div class="p-2 border rounded-3 bg-light">
+                <div class="small text-muted mb-1">Hasil Goresan Signpad</div>
+                <img id="ttdSignpadPreviewImg" src="" alt="Preview Tanda Tangan Signpad"
+                     class="bg-white border rounded-2 d-none"
+                     style="max-width:100%;max-height:74px;object-fit:contain;">
+                <div id="ttdSignpadEmptyText" class="small text-muted py-3">Belum ada goresan</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="alert alert-success small mt-3 mb-0">
+          <i class="bi bi-shield-check me-1" aria-hidden="true"></i>
+          Saat QR di-scan, sistem akan menampilkan halaman pengesahan resmi bahwa dokumen/absensi telah <strong>diketahui oleh Koordinator Tim Instruktur PC GP Ansor Kabupaten Bantul</strong>.
+        </div>
+      </div>
+      <div class="modal-footer border-0 flex-wrap gap-2">
+        <button type="button" class="btn btn-outline-secondary rounded-pill px-3" id="copyTtdVerifyUrlBtn">
+          <i class="bi bi-link-45deg me-1" aria-hidden="true"></i>Salin Link Verifikasi
+        </button>
+        <button type="button" class="btn btn-outline-primary rounded-pill px-3" id="previewTtdVerifyPageBtn">
+          <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>Lihat Tampilan Scan
+        </button>
+        <button type="button" class="btn btn-success rounded-pill px-3" id="applyTtdToReportBtn">
+          <i class="bi bi-file-earmark-check me-1" aria-hidden="true"></i>Terapkan ke Laporan A4
+        </button>
+      </div>
+    </div>
   </div>
 </div>
 
+<!-- ========================================================== -->
+<!-- MODAL: LAPORAN TTD                                         -->
+<!-- ========================================================== -->
+<div class="modal fade" id="laporanTtdModal" tabindex="-1"
+     aria-labelledby="laporanTtdModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow-lg">
+      <div class="modal-header bg-dark text-white border-0 rounded-top-4">
+        <h5 class="modal-title" id="laporanTtdModalLabel">
+          <i class="bi bi-file-earmark-check me-2" aria-hidden="true"></i>Laporan Absensi &amp; Tanda Tangan (A4)
+        </h5>
+        <div class="d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-outline-light btn-sm rounded-pill px-3" id="editTtdFromReportBtn">
+            <i class="bi bi-qr-code me-1" aria-hidden="true"></i>Atur TTD &amp; Signpad
+          </button>
+          <button type="button" class="btn btn-success btn-sm rounded-pill px-3" id="cetakLaporanTtdBtn">
+            <i class="bi bi-printer me-1" aria-hidden="true"></i>Cetak / Simpan PDF
+          </button>
+          <button type="button" class="btn-close btn-close-white"
+                  data-bs-dismiss="modal" aria-label="Tutup"></button>
+        </div>
+      </div>
+      <div class="modal-body bg-light p-3 p-md-4">
+        <div id="laporanTtdPrintArea" class="laporan-ttd-sheet shadow-sm"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================== -->
+<!-- MODAL: MENU TAMBAHAN LOKASI PKD                            -->
+<!-- ========================================================== -->
+<div class="modal fade" id="lokasiMenuModal" tabindex="-1"
+     aria-labelledby="lokasiMenuModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content border-0 shadow-lg">
+      <div class="modal-header bg-primary text-white border-0 rounded-top-4">
+        <h5 class="modal-title" id="lokasiMenuModalLabel">
+          <i class="bi bi-geo-alt-fill me-2" aria-hidden="true"></i>Menu Lokasi PKD
+        </h5>
+        <button type="button" class="btn-close btn-close-white"
+                data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body p-4" style="max-height:70vh;overflow-y:auto;">
+        <div id="lokasiMenuContent"></div>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="btn btn-outline-primary rounded-pill px-4" id="clearLokasiFilterModalBtn">
+          Tampilkan Semua Lokasi
+        </button>
+        <button type="button" class="btn btn-secondary rounded-pill px-4"
+                data-bs-dismiss="modal">Tutup</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <!-- ========================================================== -->
 <!-- MODAL: DETAIL ABSENSI                                      -->
@@ -190,7 +647,6 @@
     </div>
   </div>
 </div>
-
 
 <!-- ========================================================== -->
 <!-- MODAL: KONFIRMASI HAPUS                                    -->

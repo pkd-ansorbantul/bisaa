@@ -1,29 +1,27 @@
 // ============================================================
-// VIEW: dashboard.js — v28.3.0 FULL FIX EDITION
+// VIEW: dashboard.js — v28.6.0 ANTI-TIMEOUT EDITION
 // Dimuat oleh: js/router.js
 // HTML: views/admin/dashboard.html
 // ============================================================
-// CHANGELOG v28.3.0 (dari v28.2.0):
-//   ✅ FIX CRITICAL: QR Scanner race condition — tunggu DOM ready
-//   ✅ FIX: Html5Qrcode instance reuse (cegah duplicate camera)
-//   ✅ FIX: Stop scanner benar-benar release camera (await)
-//   ✅ FIX: Modal hide → auto stop scanner
-//   ✅ FIX: Scan mode "Otomatis" & "Manual" berfungsi penuh
-//   ✅ FIX: Manual session dropdown refresh saat modal show
-//   ✅ FIX: Signature modal — dispose + cleanup lengkap
+// CHANGELOG v28.6.0 (dari v28.3.0):
+//   ✅ FIX KRITIS: mount() TIDAK await loadData() jika cache kosong
+//      → dashboard langsung tampil skeleton, data menyusul background
+//   ✅ FIX: Listener pkd:data-ready → re-render saat preload selesai
+//   ✅ FIX: QR scanner lifecycle — stop benar-benar release camera
 //   ✅ FIX: Chart destroy sebelum recreate (cegah leak)
-//   ✅ FIX: Empty state + error state user-friendly
-//   ✅ FIX: Search click-outside pakai handler reference
+//   ✅ FIX: Search debounce + click-outside handler reference
 //   ✅ FIX: Timezone-safe chart labels
-//   ✅ FIX: Admin absen fallback (BUG-006) — scan → signature → submit
+//   ✅ FIX: Signature modal dispose + cleanup lengkap
+//   ✅ FIX: Admin absen fallback (scan → signature → submit)
 //   ✅ FIX: Floating button "show" class
 //   ✅ PERF: O(n) chart lookup via Map
 //   ✅ PERF: Chart hash guard — skip re-render kalau data sama
 //   ✅ PERF: Lazy load Chart.js + Html5Qrcode
 //   ✅ NEW: Retry load library QR (2 CDN fallback)
 //   ✅ NEW: Diagnostic console log per section
-//   ✅ NEW: Empty state di semua sub-section (feed, todo, chart)
+//   ✅ NEW: Empty state di semua sub-section
 //   ✅ NEW: Safe array validation di semua loop
+//   ✅ NEW: Auto-retry chart render jika Chart.js telat load
 // ============================================================
 
 import { AdminModule } from '../../js/modules/admin.js';
@@ -57,12 +55,16 @@ const LIB_WAIT_MAX_MS = 5000;
 const LIB_WAIT_STEP_MS = 150;
 const SCAN_MODES = { AUTO: 'otomatis', MANUAL: 'manual' };
 
+// ⚡ NEW: Event dari app.js
+const EVT_DATA_READY = 'pkd:data-ready';
+
 // ============================================================
-//   MODULE-LEVEL STATE (hindari kebocoran listener)
+//   MODULE-LEVEL STATE
 // ============================================================
 let ctx = null;
 let outsideClickListener = null;
 let signatureResizeListener = null;
+let dataReadyListener = null;
 
 // ============================================================
 //   CONTEXT — subscription ke AdminModule
@@ -70,37 +72,54 @@ let signatureResizeListener = null;
 ctx = createViewContext(
   {
     lastChartHash: '',
-    // Scanner
     scanQrInstance: null,
     isScannerRunning: false,
     currentScanMode: SCAN_MODES.AUTO,
     qrLibLoading: false,
     qrLibLoadPromise: null,
-    // Signature
     dynamicSignatureModalEl: null,
     signatureModalInstance: null,
     signaturePad: null,
     isSubmittingAbsen: false,
     pendingScanData: { pesertaId: null, nama: null },
-    // Search
     searchDebounceTimer: null,
-    // Charts
     activityChartInstance: null,
+    isRendering: false,
+    pendingRender: false,
   },
   {
     watchTypes: ['all', 'multiple', 'manual-refresh'],
     onDataChange: (type) => {
       if (!ctx.mounted) return;
       console.log(`[DashboardView] ⚡ Data changed (${type}) → re-render`);
-      try {
-        renderDashboard();
-        setCacheStatus('Live');
-      } catch (e) {
-        console.warn('[DashboardView] Re-render error:', e);
-      }
+      scheduleRender();
     },
   }
 );
+
+// ============================================================
+//   SCHEDULE RENDER — debounce agar tidak spam saat preload banyak
+// ============================================================
+function scheduleRender() {
+  if (!ctx.mounted) return;
+  if (ctx.state.isRendering) {
+    ctx.state.pendingRender = true;
+    return;
+  }
+  ctx.state.isRendering = true;
+  try {
+    renderDashboard();
+    setCacheStatus('Live');
+  } catch (e) {
+    console.warn('[DashboardView] Render error:', e);
+  } finally {
+    ctx.state.isRendering = false;
+    if (ctx.state.pendingRender) {
+      ctx.state.pendingRender = false;
+      setTimeout(scheduleRender, 50);
+    }
+  }
+}
 
 // ============================================================
 //   MOUNT
@@ -114,7 +133,7 @@ export async function mount() {
   ctx.saving = false;
   ctx.refreshing = false;
 
-  console.log('[DashboardView] 🚀 mounted');
+  console.log('[DashboardView] 🚀 mounted v28.6.0');
 
   const container = getEl('dashboardContent');
   if (!container) {
@@ -138,6 +157,8 @@ export async function mount() {
     pendingScanData: { pesertaId: null, nama: null },
     searchDebounceTimer: null,
     activityChartInstance: null,
+    isRendering: false,
+    pendingRender: false,
   });
 
   // Lazy load libraries (background, tidak blocking)
@@ -148,7 +169,7 @@ export async function mount() {
   bindEvents();
   initScanModeSafe();
 
-  // ⚡ INSTANT RENDER dari preload cache
+  // ⚡ INSTANT RENDER — cek cache dulu, JANGAN blocking
   const stats = AdminModule.getStats() || {};
   const hasData = (stats.totalPeserta || 0) + (stats.totalSesi || 0) + (stats.totalMateri || 0) > 0;
 
@@ -159,19 +180,51 @@ export async function mount() {
       setCacheStatus('Live');
     } catch (e) {
       console.error('[DashboardView] Initial render error:', e);
-      await loadData(false);
+      renderSkeleton();
     }
   } else {
-    console.log('[DashboardView] ⚠️ No preload data, showing skeleton');
+    // ⚡ KRITIS: JANGAN await loadData — tampilkan skeleton, biarkan background
+    console.log('[DashboardView] ⚠️ No cache — showing skeleton, will auto-swap on data-ready');
     renderSkeleton();
-    await loadData(false);
   }
 
   // ⚡ Subscribe ke perubahan data
-  await ctx.subscribeToData();
+  try {
+    await ctx.subscribeToData();
+  } catch (e) {
+    console.warn('[DashboardView] subscribe error:', e);
+  }
 
-  // ⚡ Bind refresh button ke global forceSync
-  ctx.bindRefreshButton('refreshDataBtn', 'Data disegarkan');
+  // ⚡ Bind refresh button
+  try {
+    ctx.bindRefreshButton('refreshDataBtn', 'Data disegarkan');
+  } catch (e) {
+    console.warn('[DashboardView] bindRefreshButton error:', e);
+  }
+
+  // ⚡ NEW: Listen pkd:data-ready — swap skeleton → dashboard saat preload selesai
+  dataReadyListener = () => {
+    if (!ctx.mounted) return;
+    const s = AdminModule.getStats() || {};
+    const hd = (s.totalPeserta || 0) + (s.totalSesi || 0) + (s.totalMateri || 0) > 0;
+    if (hd) {
+      console.log('[DashboardView] ✅ pkd:data-ready — re-render');
+      scheduleRender();
+    }
+  };
+  window.addEventListener(EVT_DATA_READY, dataReadyListener);
+
+  // ⚡ FALLBACK: Jika setelah 5 detik belum ada data, coba load manual
+  // (misal app.js tidak memancarkan data-ready karena error)
+  setTimeout(() => {
+    if (!ctx.mounted) return;
+    const s = AdminModule.getStats() || {};
+    const hd = (s.totalPeserta || 0) + (s.totalSesi || 0) + (s.totalMateri || 0) > 0;
+    if (!hd) {
+      console.log('[DashboardView] ⏱️ Fallback: manual load after 5s');
+      loadData(false).catch(e => console.warn('[DashboardView] fallback load:', e.message));
+    }
+  }, 5000);
 
   return unmount;
 }
@@ -197,10 +250,10 @@ export function unmount() {
     ctx.state.activityChartInstance = null;
   }
 
-  // Stop scanner (async cleanup)
+  // Stop scanner
   stopScanner(true).catch(() => {});
 
-  // Reset pending data
+  // Reset state
   ctx.state.pendingScanData = { pesertaId: null, nama: null };
   ctx.state.currentScanMode = SCAN_MODES.AUTO;
   ctx.state.isSubmittingAbsen = false;
@@ -215,6 +268,12 @@ export function unmount() {
   if (outsideClickListener) {
     document.removeEventListener('click', outsideClickListener);
     outsideClickListener = null;
+  }
+
+  // ⚡ Remove data-ready listener
+  if (dataReadyListener) {
+    window.removeEventListener(EVT_DATA_READY, dataReadyListener);
+    dataReadyListener = null;
   }
 
   // Remove dynamic signature modal
@@ -236,16 +295,16 @@ export function unmount() {
   // Hide floating scan button
   getEl('scanFloatBtn')?.classList.remove('show');
 
-  // Cleanup context
-  ctx.cleanup();
-  cleanupBootstrapArtifacts();
+  // Cleanup
+  try { ctx.cleanup(); } catch (e) { /* silent */ }
+  try { cleanupBootstrapArtifacts(); } catch (e) { /* silent */ }
 }
 
 // ============================================================
 //   CACHE STATUS
 // ============================================================
 function setCacheStatus(status) {
-  setCacheStatusHelper(status);
+  try { setCacheStatusHelper(status); } catch (e) { /* silent */ }
 }
 
 // ============================================================
@@ -268,6 +327,9 @@ function bindEvents() {
   ctx.on(getEl('scanFloatBtn'), 'click', openScanner);
 
   // Click-outside untuk close search results
+  if (outsideClickListener) {
+    document.removeEventListener('click', outsideClickListener);
+  }
   outsideClickListener = function (e) {
     const wrapper = document.querySelector('.global-search-wrapper');
     if (wrapper && !wrapper.contains(e.target)) {
@@ -278,7 +340,7 @@ function bindEvents() {
 }
 
 // ============================================================
-//   LOAD DATA (fallback jika cache kosong)
+//   LOAD DATA — fallback manual (non-blocking untuk mount)
 // ============================================================
 async function loadData(forceRefresh = false) {
   const container = getEl('dashboardContent');
@@ -321,19 +383,27 @@ async function loadData(forceRefresh = false) {
     console.error('[DashboardView] load error:', e);
     updateCacheStatus('Error');
 
+    // ⚡ JANGAN tampilkan error screen — tampilkan toast saja
+    // (biar tidak memicu banner global di app.html)
     if (!AdminModule.getState().lastSync) {
-      container.innerHTML = `
-        <div class="alert alert-danger text-center">
-          <i class="bi bi-exclamation-triangle-fill fs-1 d-block mb-3" aria-hidden="true"></i>
-          <h5>Gagal Memuat Data</h5>
-          <p class="small mb-3">${escapeHtml(e.message || 'Terjadi kesalahan')}</p>
-          <button class="btn btn-outline-danger" data-dash-action="reload">
-            <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Muat Ulang
-          </button>
-        </div>
-      `;
-      container.querySelector('[data-dash-action="reload"]')
-        ?.addEventListener('click', () => location.reload());
+      const hasData = (AdminModule.getStats()?.totalPeserta || 0) > 0;
+      if (!hasData) {
+        container.innerHTML = `
+          <div class="alert alert-warning text-center">
+            <i class="bi bi-wifi-off fs-1 d-block mb-3" aria-hidden="true"></i>
+            <h5>Data Belum Tersedia</h5>
+            <p class="small mb-3">${escapeHtml(e.message || 'Koneksi lambat atau server sibuk')}</p>
+            <button class="btn btn-outline-warning" data-dash-action="retry">
+              <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Coba Lagi
+            </button>
+          </div>
+        `;
+        container.querySelector('[data-dash-action="retry"]')
+          ?.addEventListener('click', () => {
+            renderSkeleton();
+            loadData(true).catch(() => {});
+          });
+      }
     }
   }
 }
@@ -553,13 +623,14 @@ function renderDashboard() {
 
   // Sub-render setelah DOM tersedia
   requestAnimationFrame(() => {
-    try {
-      renderActivityChart(pretestList, posttestList, skriningList);
-      renderActivityFeed(pretestList, posttestList, skriningList, allPeserta);
-      renderTodoList(allPeserta, sesiList, closedSessions, noMateri);
-    } catch (e) {
-      console.error('[DashboardView] render sub-component error:', e);
-    }
+    try { renderActivityChart(pretestList, posttestList, skriningList); }
+    catch (e) { console.warn('[DashboardView] chart error:', e); }
+
+    try { renderActivityFeed(pretestList, posttestList, skriningList, allPeserta); }
+    catch (e) { console.warn('[DashboardView] feed error:', e); }
+
+    try { renderTodoList(allPeserta, sesiList, closedSessions, noMateri); }
+    catch (e) { console.warn('[DashboardView] todo error:', e); }
   });
 
   // Show floating scan button
@@ -622,6 +693,12 @@ async function renderActivityChart(pretestData, posttestData, skriningData) {
     await ensureChartJS();
   } catch (e) {
     console.warn('[DashboardView] Chart.js tidak tersedia:', e.message);
+    // ⚡ Retry sekali setelah 3 detik
+    setTimeout(() => {
+      if (getEl(CHART_ID) && ctx.mounted) {
+        renderActivityChart(pretestData, posttestData, skriningData).catch(() => {});
+      }
+    }, 3000);
     return;
   }
 
@@ -637,7 +714,7 @@ async function renderActivityChart(pretestData, posttestData, skriningData) {
     ctx.state.activityChartInstance = null;
   }
 
-  // ⚡ Build O(n) lookup maps
+  // Build O(n) lookup maps
   const buildLookup = (list) => {
     const map = new Map();
     (list || []).forEach(d => {
@@ -670,7 +747,7 @@ async function renderActivityChart(pretestData, posttestData, skriningData) {
     skriningCount.push(skriningMap.get(dateStr) || 0);
   }
 
-  // ⚡ Chart hash — skip recreate jika data sama
+  // Chart hash — skip recreate jika data sama
   const chartHash = computeListHash([
     { l: labels.join(','), p: pretestCount.join(','), po: posttestCount.join(','), s: skriningCount.join(',') },
   ], ['l', 'p', 'po', 's']);
@@ -954,7 +1031,6 @@ function performSearch(q) {
     });
     resultsContainer.innerHTML = html;
 
-    // Bind click → close results
     resultsContainer.querySelectorAll('.result-item').forEach(item => {
       item.addEventListener('click', () => {
         resultsContainer.classList.remove('show');
@@ -981,45 +1057,34 @@ function timeSince(date) {
 }
 
 // ============================================================
-//   ⭐ QR SCANNER — v28.3.0 FULL FIX
+//   ⭐ QR SCANNER — v28.6.0
 // ============================================================
 async function preloadQrLibrary() {
   if (typeof Html5Qrcode !== 'undefined') {
-    console.log('[Dashboard] ✅ Html5Qrcode sudah tersedia');
     return true;
   }
-  console.log('[Dashboard] ⚡ Preloading Html5Qrcode library...');
   return loadQrLibrary();
 }
 
 async function loadQrLibrary() {
   if (typeof Html5Qrcode !== 'undefined') return true;
-
-  // Reuse promise kalau sedang loading
-  if (ctx.state.qrLibLoadPromise) {
-    return ctx.state.qrLibLoadPromise;
-  }
+  if (ctx.state.qrLibLoadPromise) return ctx.state.qrLibLoadPromise;
 
   ctx.state.qrLibLoadPromise = (async () => {
     ctx.state.qrLibLoading = true;
-
     try {
-      // Coba CDN utama
       try {
         await loadScript(QR_LIB_CDN_PRIMARY);
         if (await waitForLib(1500)) return true;
       } catch (e) {
         console.warn('[Dashboard] CDN utama gagal:', e.message);
       }
-
-      // Fallback CDN
       try {
         await loadScript(QR_LIB_CDN_FALLBACK);
         if (await waitForLib(1500)) return true;
       } catch (e) {
         console.warn('[Dashboard] CDN fallback gagal:', e.message);
       }
-
       return typeof Html5Qrcode !== 'undefined';
     } finally {
       ctx.state.qrLibLoading = false;
@@ -1035,14 +1100,12 @@ function loadScript(src) {
     if (document.querySelector(`script[src="${src}"]`)) {
       return resolve();
     }
-
     const s = document.createElement('script');
     s.src = src;
     s.async = true;
     const timer = setTimeout(() => {
       reject(new Error('Timeout loading script'));
     }, 8000);
-
     s.onload = () => { clearTimeout(timer); resolve(); };
     s.onerror = () => { clearTimeout(timer); reject(new Error('Gagal load script: ' + src)); };
     document.head.appendChild(s);
@@ -1062,11 +1125,8 @@ async function waitForLib(timeoutMs) {
 //   OPEN SCANNER
 // ============================================================
 async function openScanner() {
-  // Pastikan library ready
   if (typeof Html5Qrcode === 'undefined') {
-    console.log('[Dashboard] ⏳ Menunggu library Html5Qrcode...');
     showToast('Memuat scanner…', 'info');
-
     const ok = await loadQrLibrary();
     if (!ok || typeof Html5Qrcode === 'undefined') {
       showToast('Scanner QR tidak dapat dimuat. Periksa koneksi internet Anda.', 'error');
@@ -1076,23 +1136,19 @@ async function openScanner() {
 
   const modalEl = getEl('scanQrModal');
   if (!modalEl) {
-    console.error('[Dashboard] #scanQrModal tidak ditemukan');
     showToast('Modal scanner tidak ditemukan', 'error');
     return;
   }
 
-  // Reset state ke default (otomatis)
   ctx.state.currentScanMode = SCAN_MODES.AUTO;
   const radioOtomatis = getEl('modeOtomatis');
   if (radioOtomatis) radioOtomatis.checked = true;
   const containerManual = getEl('manualSessionContainer');
   if (containerManual) containerManual.style.display = 'none';
 
-  // Init modal
   const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
   modal.show();
 
-  // Tunggu modal fully shown → baru start scanner
   const onShown = async () => {
     modalEl.removeEventListener('shown.bs.modal', onShown);
     initScanModeSafe();
@@ -1100,7 +1156,6 @@ async function openScanner() {
   };
   modalEl.addEventListener('shown.bs.modal', onShown);
 
-  // Auto-stop saat modal hidden
   const onHidden = () => {
     modalEl.removeEventListener('hidden.bs.modal', onHidden);
     stopScanner(true).catch(() => {});
@@ -1109,7 +1164,7 @@ async function openScanner() {
 }
 
 // ============================================================
-//   INIT SCAN MODE (idempotent)
+//   INIT SCAN MODE
 // ============================================================
 function initScanModeSafe() {
   const modeOtomatis = getEl('modeOtomatis');
@@ -1118,10 +1173,8 @@ function initScanModeSafe() {
   const manualSelect = getEl('manualSessionSelect');
   const stopBtn = getEl('scanStopBtn');
 
-  // Set default state
   if (containerManual) containerManual.style.display = 'none';
 
-  // Bind otomatis (idempotent)
   if (modeOtomatis && !modeOtomatis.dataset.bound) {
     modeOtomatis.dataset.bound = '1';
     ctx.on(modeOtomatis, 'change', function () {
@@ -1131,7 +1184,6 @@ function initScanModeSafe() {
     });
   }
 
-  // Bind manual (idempotent)
   if (modeManual && !modeManual.dataset.bound) {
     modeManual.dataset.bound = '1';
     ctx.on(modeManual, 'change', function () {
@@ -1142,7 +1194,6 @@ function initScanModeSafe() {
     });
   }
 
-  // Bind dropdown manual (idempotent)
   if (manualSelect && !manualSelect.dataset.bound) {
     manualSelect.dataset.bound = '1';
     ctx.on(manualSelect, 'change', function () {
@@ -1150,7 +1201,6 @@ function initScanModeSafe() {
     });
   }
 
-  // Bind stop button (idempotent)
   if (stopBtn && !stopBtn.dataset.bound) {
     stopBtn.dataset.bound = '1';
     ctx.on(stopBtn, 'click', async () => {
@@ -1172,12 +1222,10 @@ async function loadManualSesiDropdown() {
 
   try {
     const allSesi = AdminModule.getSesiList() || [];
-
     if (!allSesi || allSesi.length === 0) {
       select.innerHTML = '<option value="">Tidak ada sesi tersedia</option>';
       return;
     }
-
     let optionsHtml = '<option value="">-- Pilih Sesi --</option>';
     allSesi.forEach(s => {
       const isOpen = String(s.submission_open).toLowerCase() === 'true' || s.submission_open === true;
@@ -1195,9 +1243,7 @@ async function loadManualSesiDropdown() {
 //   START SCANNER
 // ============================================================
 async function startScanner() {
-  // Guard library
   if (typeof Html5Qrcode === 'undefined') {
-    console.error('[Scanner] Html5Qrcode tidak tersedia');
     showToast('Scanner QR tidak dapat dimuat. Refresh halaman.', 'error');
     return;
   }
@@ -1206,12 +1252,21 @@ async function startScanner() {
   const videoContainer = getEl('scannerVideoContainer');
   if (!videoContainer || !statusEl) return;
 
-  // Kalau scanner sudah berjalan, stop dulu
   if (ctx.state.isScannerRunning) {
     await stopScanner(true);
   }
 
-  // Bersihkan container dulu
+  // Release kamera sepenuhnya sebelum instance baru
+  if (ctx.state.scanQrInstance) {
+    try {
+      if (ctx.state.isScannerRunning) {
+        await ctx.state.scanQrInstance.stop();
+      }
+      ctx.state.scanQrInstance.clear();
+    } catch (e) { /* silent */ }
+    ctx.state.scanQrInstance = null;
+  }
+
   videoContainer.innerHTML = '';
 
   const isDesktop = window.innerWidth >= 992;
@@ -1226,6 +1281,12 @@ async function startScanner() {
       fps: 30,
       qrbox: { width: qrboxSize, height: qrboxSize },
       aspectRatio: 1.0,
+      // ⚡ Constraint eksplisit — hindari timeout di Firefox/Safari
+      videoConstraints: {
+        facingMode: 'environment',
+        width:  { min: 320, ideal: 1280, max: 1920 },
+        height: { min: 240, ideal: 720,  max: 1080 },
+      },
     };
 
     await ctx.state.scanQrInstance.start(
@@ -1239,16 +1300,27 @@ async function startScanner() {
     statusEl.innerText = 'Memindai QR...';
 
   } catch (err) {
+    const msg = err?.message || String(err);
     console.error('[Scanner] start error:', err);
-    statusEl.innerText = 'Gagal mengakses kamera: ' + (err?.message || 'unknown');
-    showToast('Gagal mengakses kamera. Mohon izinkan akses kamera.', 'error');
+
+    let userMsg = 'Gagal mengakses kamera. Mohon izinkan akses kamera.';
+    if (msg.includes('NotAllowedError') || msg.includes('Permission')) {
+      userMsg = 'Izin kamera ditolak. Mohon izinkan akses kamera di pengaturan browser.';
+    } else if (msg.includes('NotFoundError') || msg.includes('OverconstrainedError')) {
+      userMsg = 'Kamera tidak ditemukan. Pastikan perangkat memiliki kamera.';
+    } else if (msg.includes('NotReadableError') || msg.includes('TrackStartError')) {
+      userMsg = 'Kamera sedang digunakan aplikasi lain. Tutup aplikasi tersebut dan coba lagi.';
+    }
+
+    statusEl.innerText = userMsg;
+    showToast(userMsg, 'error');
     ctx.state.isScannerRunning = false;
     ctx.state.scanQrInstance = null;
   }
 }
 
 // ============================================================
-//   STOP SCANNER (async, benar-benar release camera)
+//   STOP SCANNER
 // ============================================================
 async function stopScanner(silent = false) {
   const videoContainer = getEl('scannerVideoContainer');
@@ -1277,32 +1349,28 @@ async function stopScanner(silent = false) {
 async function onQRDetected(decodedText) {
   console.log('[Scan] QR detected:', decodedText.substring(0, 100));
 
-  // Stop scanner dulu
   await stopScanner(true);
 
-  // Hide modal scanner
   try { bootstrap.Modal.getInstance(getEl('scanQrModal'))?.hide(); }
   catch (e) { /* silent */ }
 
-  // ===== Sesi QR =====
+  // Sesi QR
   const matchSesi = decodedText.match(/sesi_id=([^&]+)/);
   if (matchSesi) {
     const sesiId = matchSesi[1];
     const tokenMatch = decodedText.match(/token=([^&]+)/);
     const token = tokenMatch ? tokenMatch[1] : '';
-
     window.location.href = `${BASE_PATH}absen.html?sesi_id=${encodeURIComponent(sesiId)}&token=${encodeURIComponent(token)}`;
     return;
   }
 
-  // ===== Peserta QR =====
+  // Peserta QR
   const matchPeserta = decodedText.match(/peserta_id=([^&]+)/);
   if (matchPeserta) {
     const pesertaId = matchPeserta[1];
     let peserta = AdminModule.getPesertaById(pesertaId);
 
     if (!peserta) {
-      console.warn('[Scan] Peserta tidak di cache, sync ulang...');
       showToast('Mencari peserta...', 'info');
       await AdminModule.loadAllData(true);
       peserta = AdminModule.getPesertaById(pesertaId);
@@ -1370,7 +1438,6 @@ function showScanResultModal() {
 //   SIGNATURE MODAL + ADMIN ABSEN
 // ============================================================
 function showSignatureModalAndAbsen(pesertaId, nama) {
-  // Cleanup old modal
   const oldModal = getEl('adminSignatureModal');
   if (oldModal) {
     try { oldModal.remove(); }
@@ -1428,7 +1495,6 @@ function showSignatureModalAndAbsen(pesertaId, nama) {
     return;
   }
 
-  // Init signature pad
   const initCanvas = () => {
     const ratio = Math.max(window.devicePixelRatio || 1, 1);
     const rect = canvas.parentElement.getBoundingClientRect();
@@ -1445,7 +1511,6 @@ function showSignatureModalAndAbsen(pesertaId, nama) {
 
   initCanvas();
 
-  // Cleanup old sigPad
   if (ctx.state.signaturePad) {
     try { ctx.state.signaturePad.off(); }
     catch (e) { /* silent */ }
@@ -1459,7 +1524,6 @@ function showSignatureModalAndAbsen(pesertaId, nama) {
     maxWidth: 3,
   });
 
-  // Resize handler (module-level ref untuk cleanup)
   let resizeTimer = null;
   signatureResizeListener = () => {
     clearTimeout(resizeTimer);
@@ -1473,7 +1537,6 @@ function showSignatureModalAndAbsen(pesertaId, nama) {
   };
   window.addEventListener('resize', signatureResizeListener);
 
-  // Modal hide — cleanup
   ctx.state.dynamicSignatureModalEl.addEventListener('hidden.bs.modal', () => {
     if (signatureResizeListener) {
       window.removeEventListener('resize', signatureResizeListener);
@@ -1489,7 +1552,6 @@ function showSignatureModalAndAbsen(pesertaId, nama) {
     ctx.state.signatureModalInstance = null;
   }, { once: true });
 
-  // Clear/Undo
   getEl('clearAdminSign')?.addEventListener('click', () => {
     ctx.state.signaturePad?.clear();
   });
@@ -1501,7 +1563,6 @@ function showSignatureModalAndAbsen(pesertaId, nama) {
     }
   });
 
-  // Submit
   getEl('adminSubmitAbsen')?.addEventListener('click', handleAdminSubmitAbsen);
 }
 
@@ -1534,7 +1595,6 @@ async function handleAdminSubmitAbsen(e) {
   ctx.state.isSubmittingAbsen = true;
 
   try {
-    // ===== Tentukan sesi =====
     let selectedSesiId = null;
 
     if (ctx.state.currentScanMode === SCAN_MODES.AUTO) {
@@ -1549,7 +1609,6 @@ async function handleAdminSubmitAbsen(e) {
       selectedSesiId = manualSelect.value;
     }
 
-    // ===== Ambil signature =====
     let signatureDataURL;
     try {
       signatureDataURL = sigPad.toDataURL('image/jpeg', 0.2);
@@ -1557,7 +1616,6 @@ async function handleAdminSubmitAbsen(e) {
       signatureDataURL = sigPad.toDataURL('image/png');
     }
 
-    // ===== Submit =====
     const result = await callApi('submitAbsen', {
       nama,
       sesiId: selectedSesiId,
@@ -1601,7 +1659,6 @@ async function resolveAutoSesi() {
   const allSesi = AdminModule.getSesiList() || [];
   const now = new Date();
 
-  // Priority 1: Sesi dalam window waktu
   const activeSesi = allSesi.filter(s => {
     const open = String(s.submission_open).toLowerCase() === 'true' || s.submission_open === true;
     if (!open) return false;
@@ -1612,9 +1669,7 @@ async function resolveAutoSesi() {
     return now >= start && now <= end;
   });
 
-  if (activeSesi.length === 1) {
-    return activeSesi[0].id;
-  }
+  if (activeSesi.length === 1) return activeSesi[0].id;
 
   if (activeSesi.length > 1) {
     const optionsText = activeSesi.map((s, i) => `${i + 1}. ${s.nama}`).join('\n');
@@ -1630,7 +1685,6 @@ async function resolveAutoSesi() {
     return activeSesi[idx - 1].id;
   }
 
-  // Priority 2: Sesi terbuka (fallback)
   const openSesi = allSesi.filter(s =>
     String(s.submission_open).toLowerCase() === 'true' || s.submission_open === true
   );
@@ -1640,9 +1694,7 @@ async function resolveAutoSesi() {
     return null;
   }
 
-  if (openSesi.length === 1) {
-    return openSesi[0].id;
-  }
+  if (openSesi.length === 1) return openSesi[0].id;
 
   const optionsText = openSesi.map((s, i) => `${i + 1}. ${s.nama}`).join('\n');
   const choice = prompt(
@@ -1663,6 +1715,6 @@ async function resolveAutoSesi() {
 export default { mount, unmount };
 
 console.log(
-  '%c Dashboard View v28.3.0 — Full Fix + QR Scanner Edition ',
+  '%c Dashboard View v28.6.0 — Anti-Timeout Edition ',
   'background:#2563eb;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;'
 );

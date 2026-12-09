@@ -1,40 +1,61 @@
-<!-- views/admin/rekap-absensi.html — konten saja -->
+<!-- ============================================================
+     views/admin/rekap-absensi.html — v28.2.0 COMPLETE LOKASI PKD EDITION
+     ============================================================ -->
 
-<h2 class="section-title"><i class="bi bi-bar-chart me-2"></i>Rekap Absensi</h2>
+<h2 class="section-title">
+  <i class="bi bi-bar-chart me-2" aria-hidden="true"></i>Rekap Absensi
+</h2>
 
-<!-- TOOLBAR FILTER -->
+<!-- ========================================================== -->
+<!-- TOOLBAR FILTER & AKSI                                      -->
+<!-- ========================================================== -->
 <div class="row g-2 mb-3 align-items-end">
-  <div class="col-lg-4 col-md-6">
-    <label class="form-label small fw-semibold mb-1">Filter Sesi</label>
-    <select class="form-select" id="filterSesi">
+  <div class="col-lg-3 col-md-6">
+    <label class="form-label small fw-semibold mb-1" for="filterSesi">Filter Sesi</label>
+    <select class="form-select" id="filterSesi" aria-label="Filter sesi absen">
       <option value="">Semua Sesi</option>
     </select>
   </div>
+
   <div class="col-lg-3 col-md-6">
-    <label class="form-label small fw-semibold mb-1">Filter Tanggal</label>
-    <input type="date" class="form-control" id="filterTanggal">
+    <label class="form-label small fw-semibold mb-1" for="filterLokasi">Filter Lokasi PKD</label>
+    <select class="form-select" id="filterLokasi" aria-label="Filter lokasi PKD">
+      <option value="">Semua Lokasi PKD</option>
+    </select>
   </div>
-  <div class="col-lg-5 col-md-12">
+
+  <div class="col-lg-2 col-md-6">
+    <label class="form-label small fw-semibold mb-1" for="filterTanggal">Filter Tanggal</label>
+    <input type="date" class="form-control" id="filterTanggal" aria-label="Filter tanggal absen">
+  </div>
+
+  <div class="col-lg-4 col-md-6">
+    <label class="form-label small fw-semibold mb-1 d-none d-lg-block">&nbsp;</label>
     <div class="d-flex gap-2 flex-wrap align-items-center">
-      <button class="btn btn-primary" id="applyFilterBtn">
-        <i class="bi bi-funnel me-1"></i> Terapkan
+      <button type="button" class="btn btn-primary" id="applyFilterBtn" aria-label="Terapkan filter">
+        <i class="bi bi-funnel me-1" aria-hidden="true"></i>Terapkan
       </button>
-      <button class="btn btn-outline-secondary" id="resetFilterBtn">
-        <i class="bi bi-x-circle me-1"></i> Reset
+      <button type="button" class="btn btn-outline-secondary" id="resetFilterBtn" aria-label="Reset filter">
+        <i class="bi bi-x-circle me-1" aria-hidden="true"></i>Reset
       </button>
-      <button class="btn btn-outline-success" id="exportDataBtn">
-        <i class="bi bi-download me-1"></i> Ekspor
+      <button type="button" class="btn btn-outline-primary" id="lokasiMenuBtn" aria-label="Buka ringkasan per Lokasi PKD">
+        <i class="bi bi-geo-alt-fill me-1" aria-hidden="true"></i>Lokasi PKD
       </button>
-      <button class="btn btn-outline-secondary" id="refreshDataBtn">
-        <i class="bi bi-arrow-clockwise me-1"></i> Segarkan
+      <button type="button" class="btn btn-outline-success" id="exportDataBtn" aria-label="Ekspor CSV">
+        <i class="bi bi-download me-1" aria-hidden="true"></i>Ekspor
       </button>
-      <span id="cacheStatus" class="cache-status">Memuat…</span>
+      <button type="button" class="btn btn-outline-secondary" id="refreshDataBtn" title="Segarkan data" aria-label="Segarkan data rekap">
+        <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Segarkan
+      </button>
+      <span id="cacheStatus" class="cache-status ms-auto" aria-live="polite">Memuat…</span>
     </div>
   </div>
 </div>
 
-<!-- STATISTIK -->
-<div id="statsContainer" class="row g-3 mb-4">
+<!-- ========================================================== -->
+<!-- STATISTIK STATUS ABSENSI                                   -->
+<!-- ========================================================== -->
+<div id="statsContainer" class="row g-3 mb-4" aria-live="polite">
   <div class="col-6 col-md-3">
     <div class="stat-mini" style="background:#fff;border-radius:16px;padding:1rem;text-align:center;border:1px solid #e2e8f0;">
       <div class="num" id="statHadir" style="font-size:2rem;font-weight:700;color:#16a34a;">-</div>
@@ -61,45 +82,94 @@
   </div>
 </div>
 
-<!-- CHARTS -->
+<!-- ========================================================== -->
+<!-- GRAFIK                                                     -->
+<!-- ========================================================== -->
 <div class="row g-3 mb-4">
   <div class="col-md-6">
     <div class="card border-0 shadow-sm" style="border-radius:16px;">
       <div class="card-body">
-        <h6 class="fw-bold mb-3"><i class="bi bi-pie-chart me-2"></i>Distribusi Status Absensi</h6>
-        <div style="position:relative;height:250px;"><canvas id="statusChart"></canvas></div>
+        <h6 class="fw-bold mb-3">
+          <i class="bi bi-pie-chart me-2" aria-hidden="true"></i>Distribusi Status Absensi
+        </h6>
+        <div style="position:relative;height:250px;">
+          <canvas id="statusChart" aria-label="Grafik distribusi status absensi"></canvas>
+        </div>
       </div>
     </div>
   </div>
+
   <div class="col-md-6">
     <div class="card border-0 shadow-sm" style="border-radius:16px;">
       <div class="card-body">
-        <h6 class="fw-bold mb-3"><i class="bi bi-bar-chart me-2"></i>Rekap per Sesi</h6>
-        <div style="position:relative;height:250px;"><canvas id="sesiChart"></canvas></div>
+        <h6 class="fw-bold mb-3">
+          <i class="bi bi-bar-chart me-2" aria-hidden="true"></i>Rekap per Lokasi PKD &amp; Sesi
+        </h6>
+        <div style="position:relative;height:250px;">
+          <canvas id="sesiChart" aria-label="Grafik rekap per Lokasi PKD dan Sesi"></canvas>
+        </div>
       </div>
     </div>
   </div>
 </div>
 
-<!-- TABLE DETAIL -->
+<!-- ========================================================== -->
+<!-- TABEL DETAIL REKAP                                         -->
+<!-- ========================================================== -->
 <div class="table-container">
   <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-    <h6 class="fw-bold mb-0"><i class="bi bi-list-ul me-2"></i>Detail Rekap Absensi</h6>
-    <div class="d-flex gap-2">
-      <div class="input-group" style="max-width:260px;">
-        <span class="input-group-text bg-white border-end-0"><i class="bi bi-search"></i></span>
+    <h6 class="fw-bold mb-0">
+      <i class="bi bi-list-ul me-2" aria-hidden="true"></i>Detail Rekap Absensi
+    </h6>
+    <div class="d-flex gap-2 align-items-center flex-wrap">
+      <div class="input-group" style="max-width:280px;">
+        <span class="input-group-text bg-white border-end-0">
+          <i class="bi bi-search text-muted" aria-hidden="true"></i>
+        </span>
         <input type="text" class="form-control border-start-0" id="searchInput"
-               placeholder="Cari peserta…" autocomplete="off">
+               placeholder="Cari peserta, lokasi, atau sesi…" autocomplete="off"
+               aria-label="Cari detail rekap absensi">
       </div>
-      <button class="btn btn-outline-secondary btn-sm rounded-pill" id="printBtn">
-        <i class="bi bi-printer me-1"></i> Cetak
+      <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" id="printBtn" aria-label="Cetak rekap absensi">
+        <i class="bi bi-printer me-1" aria-hidden="true"></i>Cetak
       </button>
     </div>
   </div>
-  <div id="rekapTableContainer">
+
+  <div id="rekapTableContainer" aria-live="polite">
     <div class="text-center py-5">
-      <div class="spinner-border text-primary"></div>
-      <p class="mt-2 text-muted">Memuat rekap absensi…</p>
+      <div class="spinner-border text-primary" role="status">
+        <span class="visually-hidden">Memuat rekap absensi…</span>
+      </div>
+      <p class="mt-2 text-muted small mb-0">Memuat rekap absensi…</p>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================== -->
+<!-- MODAL: MENU TAMBAHAN RINGKASAN LOKASI PKD                  -->
+<!-- ========================================================== -->
+<div class="modal fade" id="rekapLokasiModal" tabindex="-1"
+     aria-labelledby="rekapLokasiModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content border-0 shadow-lg">
+      <div class="modal-header bg-primary text-white border-0 rounded-top-4">
+        <h5 class="modal-title" id="rekapLokasiModalLabel">
+          <i class="bi bi-geo-alt-fill me-2" aria-hidden="true"></i>Ringkasan per Lokasi PKD
+        </h5>
+        <button type="button" class="btn-close btn-close-white"
+                data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body p-4" style="max-height:70vh;overflow-y:auto;">
+        <div id="rekapLokasiContent"></div>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="btn btn-outline-primary rounded-pill px-4" id="clearRekapLokasiModalBtn">
+          Semua Lokasi PKD
+        </button>
+        <button type="button" class="btn btn-secondary rounded-pill px-4"
+                data-bs-dismiss="modal">Tutup</button>
+      </div>
     </div>
   </div>
 </div>

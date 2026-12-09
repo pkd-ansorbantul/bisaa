@@ -1,19 +1,16 @@
 <!-- ============================================================
-     views/admin/angkatan-pkd.html — v28.1.0 FULL FIX EDITION
+     views/admin/angkatan-pkd.html — v28.5.0 ANGKATAN GALERI EDITION
      ============================================================
-     CHANGELOG v28.1.0 (dari v28.0.3):
-     ✅ FIX CRITICAL: Tab Bootstrap pill — pakai Bootstrap.Tab API
-     ✅ FIX: Inline style <style> dipindah ke <head> via theme.css
-     ✅ FIX: Semua 7 tab punya ID + aria-labelledby konsisten
-     ✅ FIX: Tab content pakai .tab-pane.fade (animasi smooth)
-     ✅ FIX: Detail header + stats render sebelum tab content
-     ✅ FIX: Modal cleanup — dispose on hide
-     ✅ FIX: Skeleton per-tab (bukan global)
-     ✅ FIX: Aksesibilitas — role, aria-label, tabindex lengkap
-     ✅ FIX: Breadcrumb + back button konsisten
-     ✅ FIX: Search clear button muncul kondisional
-     ✅ FIX: Responsive mobile — grid stack + tab scroll
-     ✅ KEEP: Semua fitur v28.0.3 (Hub + 7 tabs + modals)
+     CHANGELOG v28.5.0 (dari v28.1.0):
+     ✅ NEW: Tab ke-8 "Galeri" (badge count + tab-pane)
+     ✅ NEW: Modal Upload Gambar Kegiatan (maks 5 gambar)
+     ✅ NEW: Modal Lightbox Preview (full-size)
+     ✅ NEW: Info banner kuota 5 gambar
+     ✅ KEEP: 7 tab original (Peserta, Absensi, Pretest, Posttest,
+              Skrining, Sertifikat, RTL)
+     ✅ KEEP: Hub view, stats row, toolbar, search
+     ✅ KEEP: Modal Tambah Angkatan, Hapus, Detail Peserta
+     ✅ KEEP: Bootstrap.Tab API, aria-labelledby, tabindex
      ============================================================ -->
 
 <h2 class="section-title">
@@ -31,8 +28,8 @@
     <i class="bi bi-info-circle-fill fs-5 text-primary" aria-hidden="true"></i>
     <div class="flex-grow-1">
       <strong>Angkatan PKD</strong> — Klik angkatan untuk melihat data
-      <strong>peserta, absensi, pretest, posttest, skrining, sertifikat,</strong> dan
-      <strong>RTL</strong> angkatan tersebut.
+      <strong>peserta, absensi, pretest, posttest, skrining, sertifikat, RTL,</strong> dan
+      <strong>galeri kegiatan</strong> angkatan tersebut.
     </div>
   </div>
 
@@ -264,6 +261,15 @@
         <span class="badge bg-primary ms-1" id="badgeTabRTL">0</span>
       </button>
     </li>
+    <!-- v28.5.0: TAB GALERI -->
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="tabGaleriBtn"
+              data-bs-toggle="pill" data-bs-target="#tabGaleri"
+              type="button" role="tab" aria-controls="tabGaleri" aria-selected="false">
+        <i class="bi bi-images me-1" aria-hidden="true"></i>Galeri
+        <span class="badge bg-primary ms-1" id="badgeTabGaleri">0</span>
+      </button>
+    </li>
   </ul>
 
   <!-- Tab Content -->
@@ -315,6 +321,14 @@
          role="tabpanel" aria-labelledby="tabRTLBtn" tabindex="0">
       <div class="table-container">
         <div id="tabRTLContainer" class="table-responsive" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <!-- v28.5.0: TAB GALERI -->
+    <div class="tab-pane fade" id="tabGaleri"
+         role="tabpanel" aria-labelledby="tabGaleriBtn" tabindex="0">
+      <div class="table-container">
+        <div id="tabGaleriContainer" aria-live="polite"></div>
       </div>
     </div>
 
@@ -395,6 +409,9 @@
         <div class="alert alert-warning small mb-0 text-start">
           <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
           Data peserta & respons <strong>tidak akan terhapus</strong>, tapi angkatan ini akan hilang dari daftar.
+          <br>
+          <i class="bi bi-images me-1 mt-1" aria-hidden="true"></i>
+          <strong>Gambar galeri kegiatan akan ikut terhapus permanen.</strong>
         </div>
         <input type="hidden" id="deleteAngkatanId">
       </div>
@@ -428,6 +445,94 @@
       </div>
       <div class="modal-footer border-0">
         <button type="button" class="btn btn-secondary rounded-pill px-4"
+                data-bs-dismiss="modal">Tutup</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==========================================================
+     MODAL: UPLOAD GAMBAR KEGIATAN — NEW v28.5.0
+     ========================================================== -->
+<div class="modal fade" id="uploadGambarModal" tabindex="-1"
+     data-bs-backdrop="static" aria-labelledby="uploadGambarModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg">
+      <div class="modal-header bg-primary text-white border-0 rounded-top-4">
+        <h5 class="modal-title" id="uploadGambarModalLabel">
+          <i class="bi bi-image me-2" aria-hidden="true"></i>Upload Gambar Kegiatan
+        </h5>
+        <button type="button" class="btn-close btn-close-white"
+                data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="alert alert-info small mb-3 d-flex align-items-start gap-2" role="note">
+          <i class="bi bi-info-circle-fill text-primary mt-1" aria-hidden="true"></i>
+          <div>
+            Maksimal <strong>5 gambar</strong> per angkatan.
+            Format: <strong>JPG / PNG / WEBP</strong>, maks <strong>5 MB</strong> per file.
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-semibold" for="gambarFileInput">
+            Pilih Gambar <span class="text-danger" aria-label="wajib diisi">*</span>
+          </label>
+          <input type="file" class="form-control" id="gambarFileInput"
+                 accept="image/jpeg,image/jpg,image/png,image/webp"
+                 aria-describedby="gambarFileHelp">
+          <div id="gambarFileHelp" class="form-text text-muted small">
+            Ukuran maksimal 5 MB. Gambar akan dikompres otomatis oleh Drive.
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-semibold" for="gambarCaptionInput">
+            Caption <span class="text-muted small">(opsional)</span>
+          </label>
+          <input type="text" class="form-control" id="gambarCaptionInput"
+                 placeholder="Contoh: Pembukaan PKD Angkatan 2026"
+                 maxlength="200" autocomplete="off"
+                 aria-describedby="gambarCaptionHelp">
+          <div id="gambarCaptionHelp" class="form-text text-muted small">
+            Maks 200 karakter. Akan muncul sebagai overlay di thumbnail.
+          </div>
+        </div>
+        <div id="gambarPreviewContainer" class="text-center" aria-live="polite"></div>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="btn btn-secondary rounded-pill px-4"
+                data-bs-dismiss="modal">Batal</button>
+        <button type="button" class="btn btn-primary rounded-pill px-4" id="saveGambarBtn">
+          <i class="bi bi-upload me-1" aria-hidden="true"></i>Upload
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==========================================================
+     MODAL: LIGHTBOX PREVIEW GAMBAR — NEW v28.5.0
+     ========================================================== -->
+<div class="modal fade" id="lightboxGambarModal" tabindex="-1"
+     aria-labelledby="lightboxGambarLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-xl">
+    <div class="modal-content border-0 shadow-lg bg-dark text-white">
+      <div class="modal-header border-0">
+        <h6 class="modal-title" id="lightboxGambarLabel">Preview</h6>
+        <button type="button" class="btn-close btn-close-white"
+                data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body text-center p-2">
+        <img id="lightboxGambarImg" src="" alt="Preview gambar"
+             class="img-fluid rounded"
+             style="max-height:75vh;object-fit:contain;">
+      </div>
+      <div class="modal-footer border-0 justify-content-between">
+        <a href="#" id="lightboxDownloadBtn" target="_blank"
+           rel="noopener noreferrer"
+           class="btn btn-sm btn-outline-light rounded-pill">
+          <i class="bi bi-download me-1" aria-hidden="true"></i>Download
+        </a>
+        <button type="button" class="btn btn-sm btn-light rounded-pill px-4"
                 data-bs-dismiss="modal">Tutup</button>
       </div>
     </div>

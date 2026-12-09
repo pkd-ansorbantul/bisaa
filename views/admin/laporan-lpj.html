@@ -1,0 +1,404 @@
+<!-- ============================================================
+     views/admin/laporan-lpj.html — v2.6.0 (FULL FIX & ALL SECTIONS)
+     ============================================================ -->
+<div id="laporanLpjView">
+  <!-- HEADER -->
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+      <h2 class="section-title mb-1">
+        <i class="bi bi-file-earmark-richtext me-2 text-primary" aria-hidden="true"></i>Laporan Pertanggungjawaban (LPJ)
+      </h2>
+      <p class="text-muted small mb-0">
+        Kompilasi otomatis seluruh modul admin ke dokumen resmi A4 dengan sampul bisnis modern, ekspor PDF, Share WA, &amp; QR verifikasi.
+      </p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap align-items-center">
+      <span id="lpjCacheStatus" class="cache-status">Memuat…</span>
+      <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" id="lpjRefreshBtn">
+        <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Segarkan Data
+      </button>
+    </div>
+  </div>
+
+  <!-- STATISTIK RINGKAS LINTAS MODUL ADMIN -->
+  <div class="row g-2 mb-4" id="lpjSummaryCards">
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="stat-mini h-100" style="background:#fff;border-radius:16px;padding:0.9rem;text-align:center;border:1px solid #e2e8f0;">
+        <div class="num text-primary fw-bold" id="lpjStatPeserta" style="font-size:1.5rem;">0</div>
+        <div class="lbl text-muted" style="font-size:0.7rem;text-transform:uppercase;">Peserta &amp; Kader</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="stat-mini h-100" style="background:#fff;border-radius:16px;padding:0.9rem;text-align:center;border:1px solid #e2e8f0;">
+        <div class="num text-success fw-bold" id="lpjStatAbsensi" style="font-size:1.5rem;">0 / 0</div>
+        <div class="lbl text-muted" style="font-size:0.7rem;text-transform:uppercase;">Sesi &amp; Absensi</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="stat-mini h-100" style="background:#fff;border-radius:16px;padding:0.9rem;text-align:center;border:1px solid #e2e8f0;">
+        <div class="num text-info fw-bold" id="lpjStatEvaluasi" style="font-size:1.5rem;">0 / 0</div>
+        <div class="lbl text-muted" style="font-size:0.7rem;text-transform:uppercase;">Pre / Post Test</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="stat-mini h-100" style="background:#fff;border-radius:16px;padding:0.9rem;text-align:center;border:1px solid #e2e8f0;">
+        <div class="num text-warning fw-bold" id="lpjStatRtl" style="font-size:1.5rem;">0 / 0</div>
+        <div class="lbl text-muted" style="font-size:0.7rem;text-transform:uppercase;">RTL &amp; Skrining</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="stat-mini h-100" style="background:#fff;border-radius:16px;padding:0.9rem;text-align:center;border:1px solid #e2e8f0;">
+        <div class="num fw-bold" id="lpjStatTtdSert" style="font-size:1.5rem;color:#7c3aed;">0 / 0</div>
+        <div class="lbl text-muted" style="font-size:0.7rem;text-transform:uppercase;">TTD &amp; Sertifikat</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="stat-mini h-100" style="background:#fff;border-radius:16px;padding:0.9rem;text-align:center;border:1px solid #e2e8f0;">
+        <div class="num text-dark fw-bold" id="lpjStatTim" style="font-size:1.5rem;">0</div>
+        <div class="lbl text-muted" style="font-size:0.7rem;text-transform:uppercase;">Instruktur &amp; Materi</div>
+      </div>
+    </div>
+    <!-- Statistik Tambahan: Dokumentasi & Instruktur Foto -->
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="stat-mini h-100" style="background:#fff;border-radius:16px;padding:0.9rem;text-align:center;border:1px solid #e2e8f0;">
+        <div class="num fw-bold" id="lpjStatDokumentasi" style="font-size:1.5rem;color:#0891b2;">0</div>
+        <div class="lbl text-muted" style="font-size:0.7rem;text-transform:uppercase;">Foto Dokumentasi</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="stat-mini h-100" style="background:#fff;border-radius:16px;padding:0.9rem;text-align:center;border:1px solid #e2e8f0;">
+        <div class="num fw-bold" id="lpjStatInstrukturFoto" style="font-size:1.5rem;color:#16a34a;">0 / 0</div>
+        <div class="lbl text-muted" style="font-size:0.7rem;text-transform:uppercase;">Instruktur &amp; Foto</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WORKSPACE UTAMA: PANEL KIRI (KONFIGURASI) & PANEL KANAN (LIVE PREVIEW A4) -->
+  <div class="row g-4">
+    <!-- KOLOM KIRI: KONFIGURASI SAMPUL, BAB MODUL ADMIN, & EKSPOR -->
+    <div class="col-lg-5">
+      <div class="card border-0 shadow-sm rounded-4 mb-3">
+        <div class="card-body p-4">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5 class="fw-bold mb-0 d-flex align-items-center gap-2">
+              <i class="bi bi-sliders text-primary" aria-hidden="true"></i>Konfigurasi Sampul &amp; Identitas
+            </h5>
+            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="lpjResetConfigBtn" title="Kembalikan ke pengaturan awal">
+              Reset
+            </button>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-semibold small" for="lpjLokasiFilter">Cakupan Angkatan / Lokasi PKD</label>
+            <select class="form-select" id="lpjLokasiFilter">
+              <option value="">Semua Angkatan / Lokasi PKD (Kompilasi Penuh)</option>
+            </select>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-semibold small" for="lpjCoverTheme">Tema Sampul Bisnis Modern (A4)</label>
+            <select class="form-select" id="lpjCoverTheme">
+              <option value="emerald-exec">Executive Emerald &amp; Gold (Korporat Modern)</option>
+              <option value="navy-slate">Midnight Navy &amp; Cyan (Konsultan Strategis)</option>
+              <option value="editorial-minimal">Clean Editorial Swiss Grid (Minimalis Premium)</option>
+            </select>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-semibold small" for="lpjJudulUtama">Judul Dokumen Utama</label>
+            <input type="text" class="form-control" id="lpjJudulUtama"
+                   value="LAPORAN PERTANGGUNGJAWABAN (LPJ)">
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-semibold small" for="lpjSubJudul">Nama Kegiatan / Sub-Judul</label>
+            <input type="text" class="form-control" id="lpjSubJudul"
+                   value="Pelatihan Kepemimpinan Dasar (PKD) GP Ansor Kabupaten Bantul">
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold small" for="lpjNomorDokumen">Nomor Surat / Dokumen</label>
+              <input type="text" class="form-control" id="lpjNomorDokumen"
+                     placeholder="001/LPJ-PKD/XII/2026">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold small" for="lpjPeriode">Periode / Tahun</label>
+              <input type="text" class="form-control" id="lpjPeriode"
+                     placeholder="Desember 2026">
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-semibold small" for="lpjPenyelenggara">Instansi / Panitia Penyelenggara</label>
+            <input type="text" class="form-control" id="lpjPenyelenggara"
+                   value="Pimpinan Cabang Gerakan Pemuda Ansor Kabupaten Bantul">
+          </div>
+
+          <!-- 3 KOLOM PENANDATANGAN -->
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold small" for="lpjKetuaPanitia">Ketua PC GP Ansor</label>
+              <input type="text" class="form-control" id="lpjKetuaPanitia" value="Ahmad Sidik" placeholder="Nama Ketua">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold small" for="lpjSekretarisPanitia">Sekretaris PC GP Ansor</label>
+              <input type="text" class="form-control" id="lpjSekretarisPanitia" value="Fatolani" placeholder="Nama Sekretaris">
+            </div>
+            <div class="col-12 mt-2">
+              <label class="form-label fw-semibold small" for="lpjKoordinatorInstruktur">Koordinator Instruktur</label>
+              <input type="text" class="form-control" id="lpjKoordinatorInstruktur" value="Cahyo Galih Saputro" placeholder="Nama Koordinator">
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-semibold small" for="lpjRingkasanEksekutif">Kata Pengantar / Ringkasan Eksekutif</label>
+            <textarea class="form-control" id="lpjRingkasanEksekutif" rows="3"
+                      placeholder="Narasi ringkas pelaksanaan kegiatan..."></textarea>
+          </div>
+
+          <hr class="my-3">
+
+          <!-- PILIHAN SELURUH BAB MODUL ADMIN -->
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <label class="form-label fw-bold small mb-0">
+              <i class="bi bi-check2-all text-primary me-1" aria-hidden="true"></i>Cakupan Bab Seluruh Menu Admin
+            </label>
+            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="lpjToggleAllSectionsBtn">
+              Hapus Pilihan
+            </button>
+          </div>
+
+          <div class="row g-2 small" id="lpjSectionCheckboxes">
+            <div class="col-6">
+              <div class="form-check">
+                <input class="form-check-input lpj-sec-cb" type="checkbox" value="peserta" id="secPeserta" checked>
+                <label class="form-check-label" for="secPeserta">1. Peserta &amp; Angkatan</label>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="form-check">
+                <input class="form-check-input lpj-sec-cb" type="checkbox" value="kader" id="secKader" checked>
+                <label class="form-check-label" for="secKader">2. Database Kader</label>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="form-check">
+                <input class="form-check-input lpj-sec-cb" type="checkbox" value="skrining" id="secSkrining" checked>
+                <label class="form-check-label" for="secSkrining">3. Hasil Skrining</label>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="form-check">
+                <input class="form-check-input lpj-sec-cb" type="checkbox" value="absensi" id="secAbsensi" checked>
+                <label class="form-check-label" for="secAbsensi">4. Sesi &amp; Rekap Absensi</label>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="form-check">
+                <input class="form-check-input lpj-sec-cb" type="checkbox" value="evaluasi" id="secEvaluasi" checked>
+                <label class="form-check-label" for="secEvaluasi">5. Pre-test &amp; Post-test</label>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="form-check">
+                <input class="form-check-input lpj-sec-cb" type="checkbox" value="materi_info" id="secMateriInfo" checked>
+                <label class="form-check-label" for="secMateriInfo">6. Materi, Info &amp; Aset</label>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="form-check">
+                <input class="form-check-input lpj-sec-cb" type="checkbox" value="rtl" id="secRtl" checked>
+                <label class="form-check-label" for="secRtl">7. RTL &amp; Penugasan</label>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="form-check">
+                <input class="form-check-input lpj-sec-cb" type="checkbox" value="ttd_sertifikat" id="secTtdSert" checked>
+                <label class="form-check-label" for="secTtdSert">8. TTD &amp; Sertifikat</label>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="form-check">
+                <input class="form-check-input lpj-sec-cb" type="checkbox" value="tim_instruktur" id="secTim" checked>
+                <label class="form-check-label" for="secTim">9. Susunan Tim Instruktur</label>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="form-check">
+                <input class="form-check-input lpj-sec-cb" type="checkbox" value="dokumentasi" id="secDokumentasi" checked>
+                <label class="form-check-label" for="secDokumentasi">10. Galeri Foto Dokumentasi</label>
+              </div>
+            </div>
+            <div class="col-12">
+              <div class="form-check">
+                <input class="form-check-input lpj-sec-cb" type="checkbox" value="profil_organisasi" id="secProfilOrganisasi" checked>
+                <label class="form-check-label" for="secProfilOrganisasi">11. Profil Organisasi &amp; Tentang Kami</label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PANEL AKSI: PDF A4, SHARE WA, & QR VERIFIKASI -->
+      <div class="card border-0 shadow-sm rounded-4">
+        <div class="card-body p-4">
+          <h6 class="fw-bold mb-3">
+            <i class="bi bi-send-check text-success me-2" aria-hidden="true"></i>Ekspor PDF A4 &amp; Distribusi Digital
+          </h6>
+
+          <div class="d-grid gap-2">
+            <!-- TOMBOL SIGN PAD -->
+            <button type="button" class="btn btn-warning rounded-pill py-2 fw-semibold text-dark mb-2" id="lpjOpenSignBtn">
+              <i class="bi bi-pen-fill me-2" aria-hidden="true"></i>Tanda Tangan Digital (3 Pihak)
+            </button>
+
+            <button type="button" class="btn btn-primary rounded-pill py-2 fw-semibold" id="lpjDownloadPdfBtn">
+              <i class="bi bi-file-earmark-pdf-fill me-2" aria-hidden="true"></i>Cetak / Simpan PDF (A4)
+            </button>
+
+            <div class="row g-2">
+              <div class="col-6">
+                <button type="button" class="btn btn-success rounded-pill w-100" id="lpjShareWaBtn">
+                  <i class="bi bi-whatsapp me-1" aria-hidden="true"></i>Share Link WA
+                </button>
+              </div>
+              <div class="col-6">
+                <button type="button" class="btn btn-outline-dark rounded-pill w-100" id="lpjOpenQrModalBtn">
+                  <i class="bi bi-qr-code me-1" aria-hidden="true"></i>QR &amp; Download
+                </button>
+              </div>
+            </div>
+
+            <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill mt-1" id="lpjCopyShareLinkBtn">
+              <i class="bi bi-link-45deg me-1" aria-hidden="true"></i>Salin Tautan Verifikasi LPJ
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KOLOM KANAN: LIVE PREVIEW DOKUMEN A4 -->
+    <div class="col-lg-7">
+      <div class="card border-0 shadow-sm rounded-4">
+        <div class="card-header bg-white border-bottom py-3 px-4 d-flex justify-content-between align-items-center flex-wrap gap-2 rounded-top-4">
+          <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-primary-subtle text-primary rounded-pill px-3">A4 Portrait (210 × 297 mm)</span>
+            <span class="small text-muted fw-semibold">Pratinjau Dokumen LPJ</span>
+          </div>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" id="lpjRegeneratePreviewBtn">
+              <i class="bi bi-eye me-1" aria-hidden="true"></i>Perbarui Preview
+            </button>
+          </div>
+        </div>
+        <div class="card-body p-3 p-md-4" style="background:#e2e8f0;max-height:84vh;overflow-y:auto;">
+          <div id="lpjA4PreviewWrapper" class="mx-auto" style="max-width:794px;">
+            <div class="text-center py-5 bg-white rounded-3 shadow-sm">
+              <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Menyiapkan pratinjau A4…</span>
+              </div>
+              <p class="text-muted small mt-2 mb-0">Menyusun sampul bisnis &amp; kompilasi data admin…</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== MODAL SIGN PAD ==================== -->
+<div class="modal fade" id="lpjSignModal" tabindex="-1" aria-labelledby="lpjSignModalLabel" aria-hidden="true" data-bs-backdrop="static">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg rounded-4">
+      <div class="modal-header bg-warning text-dark border-0 rounded-top-4">
+        <h5 class="modal-title" id="lpjSignModalLabel">
+          <i class="bi bi-pen-fill me-2"></i>Tanda Tangan Digital
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="alert alert-info py-2 small mb-4">
+          <i class="bi bi-info-circle-fill me-1"></i> Tanda tangan di bawah ini akan tertanam pada dokumen LPJ. Pastikan Anda menandatangani pada kotak yang sesuai.
+        </div>
+        
+        <div class="row g-3">
+          <!-- Ketua -->
+          <div class="col-md-4">
+            <div class="card border-0 shadow-sm h-100">
+              <div class="card-header bg-light text-center py-2 fw-bold small">Ketua PC</div>
+              <div class="card-body p-2 text-center">
+                <canvas id="canvasKetua" style="border:2px dashed #cbd5e1;border-radius:8px;width:100%;height:150px;touch-action:none;"></canvas>
+                <button type="button" class="btn btn-sm btn-outline-danger mt-2 w-100" data-clear-sign="ketua">Hapus</button>
+              </div>
+            </div>
+          </div>
+          <!-- Sekretaris -->
+          <div class="col-md-4">
+            <div class="card border-0 shadow-sm h-100">
+              <div class="card-header bg-light text-center py-2 fw-bold small">Sekretaris PC</div>
+              <div class="card-body p-2 text-center">
+                <canvas id="canvasSekretaris" style="border:2px dashed #cbd5e1;border-radius:8px;width:100%;height:150px;touch-action:none;"></canvas>
+                <button type="button" class="btn btn-sm btn-outline-danger mt-2 w-100" data-clear-sign="sekretaris">Hapus</button>
+              </div>
+            </div>
+          </div>
+          <!-- Koordinator Instruktur -->
+          <div class="col-md-4">
+            <div class="card border-0 shadow-sm h-100">
+              <div class="card-header bg-light text-center py-2 fw-bold small">Koord. Instruktur</div>
+              <div class="card-body p-2 text-center">
+                <canvas id="canvasInstruktur" style="border:2px dashed #cbd5e1;border-radius:8px;width:100%;height:150px;touch-action:none;"></canvas>
+                <button type="button" class="btn btn-sm btn-outline-danger mt-2 w-100" data-clear-sign="instruktur">Hapus</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer border-0 justify-content-center pb-4">
+        <button type="button" class="btn btn-primary rounded-pill px-4" id="lpjSaveSignBtn">
+          <i class="bi bi-check-circle-fill me-1"></i> Simpan Tanda Tangan
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== MODAL QR CODE & SHARE LPJ ==================== -->
+<div class="modal fade" id="lpjQrShareModal" tabindex="-1" aria-labelledby="lpjQrShareModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg rounded-4">
+      <div class="modal-header bg-dark text-white border-0 rounded-top-4">
+        <h5 class="modal-title" id="lpjQrShareModalLabel">
+          <i class="bi bi-qr-code-scan me-2" aria-hidden="true"></i>QR Code &amp; Bagikan LPJ
+        </h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
+      </div>
+      <div class="modal-body p-4 text-center">
+        <div id="lpjQrCanvasContainer" class="d-flex justify-content-center mb-3"></div>
+        <div class="fw-bold mb-1" id="lpjQrDocTitle">Laporan Pertanggungjawaban (LPJ)</div>
+        <div class="small text-muted mb-3" id="lpjQrDocSub">—</div>
+
+        <div class="input-group input-group-sm mb-3">
+          <input type="text" class="form-control bg-light" id="lpjShareUrlInput" readonly aria-label="Tautan Verifikasi LPJ">
+          <button type="button" class="btn btn-outline-primary" id="lpjModalCopyUrlBtn" title="Salin Link">
+            <i class="bi bi-clipboard" aria-hidden="true"></i> Salin
+          </button>
+        </div>
+
+        <div class="alert alert-light border small text-start mb-0 rounded-3">
+          <i class="bi bi-shield-check text-success me-1" aria-hidden="true"></i>
+          QR Code ini tertanam otomatis pada sampul &amp; lembar pengesahan PDF A4 untuk validasi digital dokumen LPJ.
+        </div>
+      </div>
+      <div class="modal-footer border-0 justify-content-center pb-4 gap-2">
+        <button type="button" class="btn btn-primary rounded-pill px-4" id="lpjDownloadQrPngBtn">
+          <i class="bi bi-download me-1" aria-hidden="true"></i>Download QR (PNG)
+        </button>
+        <button type="button" class="btn btn-success rounded-pill px-4" id="lpjModalShareWaBtn">
+          <i class="bi bi-whatsapp me-1" aria-hidden="true"></i>Share Link WA
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
