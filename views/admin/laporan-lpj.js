@@ -1,15 +1,13 @@
 // ============================================================
-// VIEW: laporan-lpj.js — v2.8.0 (FULL FIX — ALL SECTIONS + TOC)
+// VIEW: laporan-lpj.js — v2.9.0 (FULL FIX — ALL SECTIONS + TOC)
 // ============================================================
-// CHANGELOG v2.8.0:
-//   ✅ FIX: Foto Instruktur & Peserta & Dokumentasi (Google Drive thumbnail)
-//   ✅ FIX: normalizeFotoUrl() → drive.google.com/thumbnail?id=...&sz=w400
-//   ✅ FIX: getFotoUrl() diperluas + nested fallback (user/profile/peserta)
-//   ✅ FIX: Semua <img> foto diberi referrerpolicy="no-referrer" crossorigin
+// CHANGELOG v2.9.0:
+//   ✅ FIX: Foto Instruktur (mendukung foto_driveId, raw ID, & URL Drive)
+//   ✅ FIX: normalizeFotoUrl() & getFotoUrl() diperluas
 //   ✅ NEW: buildTocPage() — Daftar Isi dinamis sesuai bab terpilih
 //   ✅ FIX: buildA4DocumentMarkup() — pageMap presisi + totalPages akurat
 //   ✅ FIX: sectionHeader() — dukung nomor kosong (untuk TOC)
-//   ✅ FIX: Debug log sample instruktur (opsional)
+//   ✅ FIX: Signature Pad, QR Modal, WA Share, PDF Export anti-crash
 // ============================================================
 
 import * as Api from '../../js/core/api.js';
@@ -118,26 +116,28 @@ function computeAvgScore(list) {
 }
 
 // ============================================================
-//   FOTO & PROFIL HELPERS  — FIX GOOGLE DRIVE THUMBNAIL
+//   FOTO & PROFIL HELPERS  — SMART DRIVE ID DETECTION
 // ============================================================
 function normalizeFotoUrl(url) {
   if (!url) return '';
   const s = String(url).trim();
   if (!s || s === '-' || s === 'null' || s === 'undefined' || s === 'false') return '';
 
-  // Google Drive: /file/d/ID/...  → thumbnail endpoint (bisa di-hotlink di <img>)
+  // 1. Deteksi ID Google Drive mentah (biasanya diawali angka/huruf, panjang > 25, tanpa http)
+  if (s.length > 25 && !s.startsWith('http') && !s.includes('/') && !s.includes('.')) {
+    return `https://drive.google.com/thumbnail?id=${s}&sz=w400`;
+  }
+
+  // 2. Google Drive URL Patterns
   const driveFile = s.match(/drive\.google\.com\/file\/d\/([^/?#]+)/);
   if (driveFile) return `https://drive.google.com/thumbnail?id=${driveFile[1]}&sz=w400`;
 
-  // Google Drive: /open?id=ID
   const driveOpen = s.match(/drive\.google\.com\/open\?id=([^&]+)/);
   if (driveOpen) return `https://drive.google.com/thumbnail?id=${driveOpen[1]}&sz=w400`;
 
-  // Google Drive: /uc?id=ID atau /uc?export=view&id=ID
   const driveUc = s.match(/drive\.google\.com\/uc\?[^#]*?id=([^&]+)/);
   if (driveUc) return `https://drive.google.com/thumbnail?id=${driveUc[1]}&sz=w400`;
 
-  // Google Drive: lh3.googleusercontent.com/d/ID
   const driveLh3 = s.match(/lh3\.googleusercontent\.com\/d\/([^/?#=]+)/);
   if (driveLh3) return `https://lh3.googleusercontent.com/d/${driveLh3[1]}=w400`;
 
@@ -147,11 +147,13 @@ function normalizeFotoUrl(url) {
 function getFotoUrl(item) {
   if (!item || typeof item !== 'object') return '';
 
-  // Daftar properti foto yang mungkin (diperluas)
+  // Daftar properti foto (termasuk foto_driveId sesuai Google Sheets)
   const directProps = [
     'foto', 'foto_url', 'fotoUrl', 'foto_profil', 'fotoProfil',
     'foto_peserta', 'fotoPeserta', 'foto_instruktur', 'fotoInstruktur',
-    'foto_kader', 'fotoKader',
+    'foto_kader', 'fotoKader', 
+    'foto_driveId', 'foto_drive_id', 'fotoDriveId', 'fotoDriveID',
+    'drive_id', 'driveId', 'file_id', 'fileId',
     'pas_foto', 'pasFoto', 'avatar', 'avatar_url', 'avatarUrl',
     'thumbnail', 'thumb', 'image_url', 'imageUrl', 'img', 'image', 'picture',
     'gambar', 'url', 'file_url', 'fileUrl', 'profile_photo', 'profilePhoto',
@@ -165,7 +167,7 @@ function getFotoUrl(item) {
     }
   }
 
-  // Nested fallback (jika objek dibungkus)
+  // Nested fallback
   if (item.user && typeof item.user === 'object') { const v = getFotoUrl(item.user); if (v) return v; }
   if (item.profile && typeof item.profile === 'object') { const v = getFotoUrl(item.profile); if (v) return v; }
   if (item.peserta && typeof item.peserta === 'object') { const v = getFotoUrl(item.peserta); if (v) return v; }
@@ -399,7 +401,7 @@ async function collectAllAdminData(forceRefresh = false) {
     addTask(!ds.sertifikat.length, () => callApi('getUploadedCertificates', {}, 'GET').then(r => ds.sertifikat = normalizeArray(r)));
     addTask(!ds.peserta.length, () => callApi('getAllPeserta', {}, 'GET').then(r => ds.peserta = normalizeArray(r)));
 
-    // Tim instruktur: coba semua endpoint yang mungkin (sinkron about.html)
+    // Tim instruktur: fallback API
     addTask(!ds.timInstruktur.length, () => callApi('getTimInstrukturList', {}, 'GET').then(r => { if (r && r.success) ds.timInstruktur = normalizeArray(r); }));
     addTask(!ds.timInstruktur.length, () => callApi('getTimInstruktur', {}, 'GET').then(r => { if (r && r.success) ds.timInstruktur = normalizeArray(r); }));
     addTask(!ds.timInstruktur.length, () => callApi('getInstrukturList', {}, 'GET').then(r => { if (r && r.success) ds.timInstruktur = normalizeArray(r); }));
@@ -440,14 +442,6 @@ async function collectAllAdminData(forceRefresh = false) {
       const docs = ds.asset.filter(isDokumentasi);
       if (docs.length) ds.dokumentasi = docs;
     }
-
-    // Debug log (opsional) untuk cek struktur tim instruktur
-    try {
-      if (ds.timInstruktur.length) {
-        console.log('[LPJ] Sample instruktur:', ds.timInstruktur[0]);
-        console.log('[LPJ] Foto URLs:', ds.timInstruktur.map(x => getFotoUrl(x)));
-      }
-    } catch (e) { /* silent */ }
 
     populateLokasiFilter();
     updateSummaryCards();
@@ -705,7 +699,7 @@ function buildCoverPage(t, cfg, d, qrDataUrl, forPrint) {
 }
 
 // ============================================================
-//   TABLE OF CONTENTS PAGE (NEW)
+//   TABLE OF CONTENTS PAGE
 // ============================================================
 function buildTocPage(t, cfg, d, sections, pageMap, forPrint, pageNum, totalPages) {
   const tocItems = [
@@ -1171,14 +1165,10 @@ function buildA4DocumentMarkup(forPrint = false) {
   const avgPost = computeAvgScore(d.posttest);
   const rtlDone = d.rtl.filter(r => ['approved', 'selesai', 'disetujui'].includes(String(r.status || '').toLowerCase())).length;
 
-  // Urutan bab yang dipakai
   const sectionOrder = ['peserta','kader','skrining','absensi','evaluasi','materi_info','rtl','ttd_sertifikat','tim_instruktur','dokumentasi','profil_organisasi'];
   const activeSections = sectionOrder.filter(k => sections.has(k));
+  const totalPages = 2 + 1 + activeSections.length + 1; // cover + TOC + ringkasan + sections + pengesahan
 
-  // Total halaman: cover(1) + TOC(1) + ringkasan(1) + activeSections + pengesahan(1)
-  const totalPages = 2 + 1 + activeSections.length + 1;
-
-  // Hitung pageMap
   const pageMap = {};
   pageMap['ringkasan'] = 3;
   let p = 3;
@@ -1187,9 +1177,9 @@ function buildA4DocumentMarkup(forPrint = false) {
   pageMap['pengesahan'] = pengesahanPage;
 
   const pages = [];
-  pages.push(buildCoverPage(t, cfg, d, qr, forPrint));                                   // 1
-  pages.push(buildTocPage(t, cfg, d, sections, pageMap, forPrint, 2, totalPages));       // 2
-  pages.push(buildRingkasanPage(t, cfg, d, approvedPeserta, layak, avgPre, avgPost, rtlDone, forPrint, 3, totalPages)); // 3
+  pages.push(buildCoverPage(t, cfg, d, qr, forPrint));
+  pages.push(buildTocPage(t, cfg, d, sections, pageMap, forPrint, 2, totalPages));
+  pages.push(buildRingkasanPage(t, cfg, d, approvedPeserta, layak, avgPre, avgPost, rtlDone, forPrint, 3, totalPages));
 
   if (sections.has('peserta'))          pages.push(buildPesertaPage(t, cfg, d, forPrint, pageMap['peserta'], totalPages));
   if (sections.has('kader'))            pages.push(buildKaderPage(t, cfg, d, forPrint, pageMap['kader'], totalPages));
