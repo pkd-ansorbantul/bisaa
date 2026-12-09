@@ -1,15 +1,16 @@
 // ============================================================
-// js/app.js — v28.1.0 CONNECTION RESILIENCE EDITION
+// js/app.js — v28.6.1 COMPLETE EDITION
 // ============================================================
-// CHANGELOG v28.1.0 (dari v28.0.0):
-//   ✅ NEW: Preload data retry 2x dengan delay
-//   ✅ NEW: UI "Gagal Terhubung" dengan tombol Test Koneksi
-//   ✅ NEW: Deteksi CORS error → hint solusi deployment GAS
-//   ✅ NEW: Online/offline event listener
-//   ✅ FIX: Timeout startup lebih pendek (15s)
-//   ✅ FIX: Fallback ke cache kalau server tidak responsif
-//   ✅ KEEP: Semua 18 route + alias + validasi
-//   ✅ KEEP: Semua fitur v28.0.0
+// CHANGELOG v28.6.1 (dari v28.6.0):
+//   ✅ FIX: Import theme-toggle.js (bukan theme.js) → hilangkan 404
+//   ✅ FIX: Superadmin role diterima di boot & bfcache guard
+//   ✅ FIX: pkd:app-loaded dipancarkan SETELAH router.start(),
+//           BUKAN setelah preload selesai → loader hilang < 2 detik
+//   ✅ FIX: Preload berjalan di background (non-blocking)
+//   ✅ FIX: validateRouteFiles() dipindah ke debug helper only
+//   ✅ NEW: pkd:preload-progress & pkd:preload-done events
+//   ✅ NEW: Fatal error HANYA jika !hasData && hasError setelah timeout
+//   ✅ KEEP: Semua 19 route + alias, auto-sync, LPJ, quiz preload
 // ============================================================
 
 import {
@@ -32,7 +33,7 @@ import {
 
 import { loadSidebar } from './components/sidebar.js';
 import { loadBottomNav } from './components/bottom-nav.js';
-import { mount as mountThemeToggle } from './components/theme-toggle.js';
+import { mount as mountThemeToggle } from './components/theme-toggle.js';  // ✅ FIX: theme-toggle.js
 import { mount as mountCommandPalette } from './components/command-palette.js';
 import { mount as mountNotificationCenter } from './components/notification-center.js';
 import Router from './router.js';
@@ -52,8 +53,17 @@ const MOBILE_BREAKPOINT             = 992;
 const PRELOAD_RETRY_DELAY_MS        = 1500;
 const PRELOAD_MAX_ATTEMPTS          = 2;
 
+// Background preload
+const BG_PRELOAD_DELAY_MS           = 1200;
+const BG_FRAGMENT_CONCURRENCY       = 3;
+
+// Event names untuk app.html
+const EVT_APP_LOADED        = 'pkd:app-loaded';
+const EVT_PRELOAD_PROGRESS  = 'pkd:preload-progress';
+const EVT_PRELOAD_DONE      = 'pkd:preload-done';
+
 // ============================================================
-//   ROUTES — 18 Views
+//   ROUTES — 19 Views
 // ============================================================
 const ROUTES = {
   '#/admin/dashboard':      { html: BASE_PATH + 'views/admin/dashboard.html',      js: BASE_PATH + 'views/admin/dashboard.js' },
@@ -68,6 +78,7 @@ const ROUTES = {
   '#/admin/sertifikat':     { html: BASE_PATH + 'views/admin/sertifikat.html',     js: BASE_PATH + 'views/admin/sertifikat.js' },
   '#/admin/tanda-tangan':   { html: BASE_PATH + 'views/admin/tanda-tangan.html',   js: BASE_PATH + 'views/admin/tanda-tangan.js' },
   '#/admin/rtl':            { html: BASE_PATH + 'views/admin/rtl.html',            js: BASE_PATH + 'views/admin/rtl.js' },
+  '#/admin/laporan-lpj':    { html: BASE_PATH + 'views/admin/laporan-lpj.html',    js: BASE_PATH + 'views/admin/laporan-lpj.js' },
   '#/admin/pengaturan':     { html: BASE_PATH + 'views/admin/pengaturan.html',     js: BASE_PATH + 'views/admin/pengaturan.js' },
   '#/admin/informasi':      { html: BASE_PATH + 'views/admin/informasi.html',      js: BASE_PATH + 'views/admin/informasi.js' },
   '#/admin/asset':          { html: BASE_PATH + 'views/admin/asset.html',          js: BASE_PATH + 'views/admin/asset.js' },
@@ -112,35 +123,32 @@ const ROUTE_ALIASES = {
   '#/admin/postest':        '#/admin/posttest',
   '#/admin/post-test':      '#/admin/posttest',
   '#/admin/post_test':      '#/admin/posttest',
+  '#/admin/laporan':        '#/admin/laporan-lpj',
+  '#/admin/laporanlpj':     '#/admin/laporan-lpj',
+  '#/admin/laporan_lpj':    '#/admin/laporan-lpj',
+  '#/admin/lap-lpj':        '#/admin/laporan-lpj',
+  '#/admin/lap_lpj':        '#/admin/laporan-lpj',
+  '#/admin/lpj':            '#/admin/laporan-lpj',
   '#/admin/dashboard/':     '#/admin/dashboard',
   '#/admin/peserta/':       '#/admin/peserta',
   '#/admin/angkatan-pkd/':  '#/admin/angkatan-pkd',
   '#/admin/kader/':         '#/admin/kader',
   '#/admin/materi/':        '#/admin/materi',
+  '#/admin/laporan-lpj/':   '#/admin/laporan-lpj',
 };
 
 // ============================================================
-//   NORMALIZE ROUTE HASH
+//   NORMALIZE ROUTE
 // ============================================================
 function normalizeRoute(hash) {
   if (!hash || typeof hash !== 'string') return '#/admin/dashboard';
-
   let h = hash.trim();
   h = h.replace(/[\u200B-\u200D\uFEFF]/g, '');
-
   if (!h.startsWith('#')) h = '#' + h;
   if (h === '#' || h === '#/') return '#/admin/dashboard';
   if (!h.startsWith('#/')) h = '#/' + h.slice(1);
-
-  if (h.length > 3 && h.endsWith('/')) {
-    h = h.slice(0, -1);
-  }
-
-  if (ROUTE_ALIASES[h]) {
-    console.log(`[Route] 🔄 Aliased "${h}" → "${ROUTE_ALIASES[h]}"`);
-    h = ROUTE_ALIASES[h];
-  }
-
+  if (h.length > 3 && h.endsWith('/')) h = h.slice(0, -1);
+  if (ROUTE_ALIASES[h]) h = ROUTE_ALIASES[h];
   h = h.toLowerCase();
   return h;
 }
@@ -158,6 +166,8 @@ let lastSyncAt = 0;
 let dataReady = false;
 let corsErrorShown = false;
 let isMobileDrawerOpen = false;
+let isBgPreloading = false;
+let bgPreloadAbort = null;
 
 window.__pkdFailedModules = new Map();
 
@@ -172,13 +182,8 @@ function findElement(ids) {
   return null;
 }
 
-function getRouteCount() {
-  return Object.keys(ROUTES).length;
-}
-
-function isMobile() {
-  return window.innerWidth <= MOBILE_BREAKPOINT;
-}
+function getRouteCount() { return Object.keys(ROUTES).length; }
+function isMobile() { return window.innerWidth <= MOBILE_BREAKPOINT; }
 
 function updateLoaderText(text) {
   const loader = document.getElementById('initialLoader');
@@ -187,7 +192,7 @@ function updateLoaderText(text) {
   if (textEl) textEl.textContent = text;
 }
 
-function updateLoaderProgress(current, total) {
+function updateLoaderProgress(current, total, label) {
   const loader = document.getElementById('initialLoader');
   if (!loader) return;
   let progress = loader.querySelector('.preload-progress');
@@ -197,11 +202,22 @@ function updateLoaderProgress(current, total) {
     progress.style.cssText = 'margin-top:8px;font-size:0.75rem;color:#94a3b8;transition:opacity 0.3s;';
     loader.appendChild(progress);
   }
-  progress.textContent = `${current} / ${total}`;
+  progress.textContent = total > 0
+    ? `${current} / ${total}${label ? ' — ' + label : ''}`
+    : (label || '');
 }
 
-function sleep(ms) {
-  return new Promise(r => setTimeout(r, ms));
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function emitPreloadProgress(done, total, label) {
+  updateLoaderProgress(done, total, label);
+  window.dispatchEvent(new CustomEvent(EVT_PRELOAD_PROGRESS, {
+    detail: { done, total, label },
+  }));
+}
+
+function emitPreloadDone() {
+  window.dispatchEvent(new CustomEvent(EVT_PRELOAD_DONE));
 }
 
 // ============================================================
@@ -215,7 +231,6 @@ async function safeImport(url, options = {}) {
     try {
       const importUrl = attempt === 0 ? url : `${url}?retry=${Date.now()}&attempt=${attempt}`;
       const mod = await import(/* @vite-ignore */ importUrl);
-
       if (window.__pkdFailedModules.has(url)) {
         window.__pkdFailedModules.delete(url);
         console.log(`[SafeImport] ✅ Recovered: ${url}`);
@@ -252,10 +267,10 @@ async function safeImport(url, options = {}) {
 }
 
 // ============================================================
-//   VALIDATE ROUTE FILES
+//   VALIDATE ROUTE FILES (debug helper — tidak dipanggil saat boot)
 // ============================================================
 async function validateRouteFiles() {
-  console.log('[Boot] 🔍 Validating route files...');
+  console.log('[Validate] 🔍 Checking route files...');
   const results = [];
   const entries = Object.entries(ROUTES);
 
@@ -265,78 +280,21 @@ async function validateRouteFiles() {
         fetch(cfg.html, { method: 'HEAD', cache: 'no-store' }).catch(() => ({ ok: false, status: 0 })),
         fetch(cfg.js, { method: 'HEAD', cache: 'no-store' }).catch(() => ({ ok: false, status: 0 })),
       ]);
-
-      results.push({
-        route,
-        html: htmlRes.status,
-        js: jsRes.status,
-        ok: htmlRes.ok && jsRes.ok,
-      });
+      results.push({ route, html: htmlRes.status, js: jsRes.status, ok: htmlRes.ok && jsRes.ok });
     } catch (e) {
       results.push({ route, html: 0, js: 0, ok: false, error: e.message });
     }
   });
 
   await Promise.allSettled(checks);
-
   const failed = results.filter(r => !r.ok);
   if (failed.length > 0) {
-    console.warn('[Boot] ⚠️ Route file issues detected:');
+    console.warn('[Validate] ⚠️ Issues:', failed.length);
     console.table(failed);
   } else {
-    console.log('[Boot] ✅ All', results.length, 'route files verified');
+    console.log('[Validate] ✅ All', results.length, 'routes OK');
   }
   return results;
-}
-
-// ============================================================
-//   WAIT FOR DATA READY
-// ============================================================
-async function waitForDataReady(maxAttempts = 50) {
-  if (!adminModule) return false;
-
-  const hasEnsure = typeof adminModule.ensureDataReady === 'function';
-  const hasIsReady = typeof adminModule.isReady === 'function';
-
-  if (hasEnsure) {
-    console.log('[Boot] ⏳ Using AdminModule.ensureDataReady()...');
-    try {
-      const ready = await adminModule.ensureDataReady(ENSURE_READY_TIMEOUT_MS);
-      return ready;
-    } catch (e) {
-      console.warn('[Boot] ensureDataReady error:', e.message);
-    }
-  }
-
-  console.log('[Boot] ⏳ Manual polling for data ready...');
-  for (let i = 0; i < maxAttempts; i++) {
-    try {
-      if (hasIsReady && adminModule.isReady()) {
-        console.log(`[Boot] ✅ Data ready (via isReady) after ${i * 200}ms`);
-        return true;
-      }
-
-      if (typeof adminModule.hasData === 'function' && adminModule.hasData()) {
-        console.log(`[Boot] ✅ Data ready (via hasData) after ${i * 200}ms`);
-        return true;
-      }
-
-      const stats = adminModule.getStats() || {};
-      const total =
-        (stats.totalPeserta || 0) +
-        (stats.totalSesi || 0) +
-        (stats.totalMateri || 0) +
-        (stats.totalAlumni || 0);
-
-      if (total > 0) {
-        console.log(`[Boot] ✅ Data ready (via getStats) after ${i * 200}ms — ${total} entities`);
-        return true;
-      }
-    } catch (e) { /* continue */ }
-    await sleep(200);
-  }
-
-  return false;
 }
 
 // ============================================================
@@ -375,7 +333,7 @@ function hideInitialLoader() {
   if (!loader) return;
   loader.classList.add('hidden');
   setTimeout(() => {
-    try { loader.remove(); } catch (e) { /* silent */ }
+    try { loader.style.display = 'none'; } catch (e) { /* silent */ }
   }, 400);
 }
 
@@ -405,9 +363,6 @@ function renderShellError(message, detail) {
           <button class="btn btn-primary rounded-pill px-4" data-shell-action="reload" type="button">
             <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i> Refresh
           </button>
-          <button class="btn btn-warning rounded-pill px-4" data-shell-action="clearcache" type="button">
-            <i class="bi bi-trash me-1" aria-hidden="true"></i> Clear Cache
-          </button>
           <a href="${safeLogin}" class="btn btn-outline-secondary rounded-pill px-4">
             <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i> Login Ulang
           </a>
@@ -416,41 +371,13 @@ function renderShellError(message, detail) {
     </div>`;
 
   shell.querySelector('[data-shell-action="reload"]')?.addEventListener('click', () => window.location.reload());
-  shell.querySelector('[data-shell-action="clearcache"]')?.addEventListener('click', async () => {
-    if (!confirm('Hapus cache browser & reload?')) return;
-    try {
-      if ('caches' in window) {
-        const names = await caches.keys();
-        await Promise.all(names.map(n => caches.delete(n)));
-      }
-      sessionStorage.clear();
-      const toKeep = {};
-      ['pkd_auth'].forEach(k => { const v = localStorage.getItem(k); if (v) toKeep[k] = v; });
-      localStorage.clear();
-      Object.keys(toKeep).forEach(k => localStorage.setItem(k, toKeep[k]));
-    } catch (e) { /* silent */ }
-    window.location.reload();
-  });
 }
 
-// ⭐ NEW: Connection error UI khusus
 function renderConnectionError(message, isCors = false) {
   const shell = findElement(['appShell', 'adminWrapper']);
   if (!shell) return;
-
   const safeMsg = escapeHtml(message || 'Gagal terhubung ke server');
   const safeLogin = escapeHtml(LOGIN_PATH);
-
-  const corsHint = isCors ? `
-    <div class="alert alert-warning small text-start mt-3 mb-0">
-      <strong><i class="bi bi-info-circle me-1"></i>Solusi:</strong>
-      <ol class="mb-0 mt-2 ps-3">
-        <li>Pastikan <strong>deployment GAS</strong> di-set <code>Who has access: Anyone</code></li>
-        <li>Periksa <strong>koneksi internet</strong> Anda</li>
-        <li>Coba buka link GAS langsung di tab baru: <code>?action=health</code></li>
-        <li>Jika masih gagal, hubungi admin</li>
-      </ol>
-    </div>` : '';
 
   shell.innerHTML = `
     <div class="d-flex justify-content-center align-items-center p-4" style="min-height:100vh;">
@@ -460,58 +387,18 @@ function renderConnectionError(message, isCors = false) {
         </div>
         <h4 class="fw-bold">Gagal Terhubung ke Server</h4>
         <p class="text-muted small mb-3">${safeMsg}</p>
-        ${corsHint}
         <div class="d-flex gap-2 justify-content-center flex-wrap mt-4">
           <button class="btn btn-primary rounded-pill px-4" data-shell-action="retry" type="button">
             <i class="bi bi-arrow-clockwise me-1"></i>Coba Lagi
-          </button>
-          <button class="btn btn-warning rounded-pill px-4" data-shell-action="clearcache" type="button">
-            <i class="bi bi-trash me-1"></i>Clear Cache
-          </button>
-          <button class="btn btn-outline-info rounded-pill px-4" data-shell-action="testconn" type="button">
-            <i class="bi bi-wifi me-1"></i>Test Koneksi
           </button>
           <a href="${safeLogin}" class="btn btn-outline-secondary rounded-pill px-4">
             <i class="bi bi-box-arrow-in-right me-1"></i>Login Ulang
           </a>
         </div>
-        <div id="connTestResult" class="mt-3 small"></div>
       </div>
     </div>`;
 
   shell.querySelector('[data-shell-action="retry"]')?.addEventListener('click', () => window.location.reload());
-
-  shell.querySelector('[data-shell-action="clearcache"]')?.addEventListener('click', async () => {
-    if (!confirm('Hapus cache browser & reload?')) return;
-    try {
-      if ('caches' in window) {
-        const names = await caches.keys();
-        await Promise.all(names.map(n => caches.delete(n)));
-      }
-      sessionStorage.clear();
-      const toKeep = {};
-      ['pkd_auth'].forEach(k => { const v = localStorage.getItem(k); if (v) toKeep[k] = v; });
-      localStorage.clear();
-      Object.keys(toKeep).forEach(k => localStorage.setItem(k, toKeep[k]));
-    } catch (e) { /* silent */ }
-    window.location.reload();
-  });
-
-  shell.querySelector('[data-shell-action="testconn"]')?.addEventListener('click', async () => {
-    const resultEl = document.getElementById('connTestResult');
-    if (resultEl) resultEl.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menguji koneksi...';
-    try {
-      const mod = await import('./core/api.js');
-      const ok = await mod.testConnection();
-      if (resultEl) {
-        resultEl.innerHTML = ok
-          ? '<span class="text-success"><i class="bi bi-check-circle-fill"></i> Server terhubung! Silakan reload.</span>'
-          : '<span class="text-danger"><i class="bi bi-x-circle-fill"></i> Server tidak merespons. Cek deployment GAS.</span>';
-      }
-    } catch (e) {
-      if (resultEl) resultEl.innerHTML = `<span class="text-danger">Error: ${escapeHtml(e.message)}</span>`;
-    }
-  });
 }
 
 // ============================================================
@@ -520,7 +407,6 @@ function renderConnectionError(message, isCors = false) {
 async function loadPartialsWithRetry() {
   const maxRetry = 1;
   let lastErr = null;
-
   for (let attempt = 0; attempt <= maxRetry; attempt++) {
     try {
       await Promise.all([
@@ -537,73 +423,60 @@ async function loadPartialsWithRetry() {
 }
 
 // ============================================================
-//   ⭐ PRELOAD DATA — dengan Retry
+//   PRELOAD DATA — Background, non-blocking
 // ============================================================
 async function preloadAllData() {
-  console.log('[Boot] ⚡ Preloading data...');
-  updateLoaderText('Memuat data...');
-
+  console.log('[Preload] ⚡ Loading data...');
   const startTime = Date.now();
 
   try {
     const mod = await safeImport('./modules/admin.js', { silent: true });
     adminModule = mod.AdminModule || mod.default;
-
     if (!adminModule) throw new Error('AdminModule tidak tersedia');
 
     let lastError = null;
-
     for (let attempt = 0; attempt < PRELOAD_MAX_ATTEMPTS; attempt++) {
       try {
         const loadPromise = adminModule.loadAllData(true);
-
         const timeoutPromise = new Promise((resolve) => {
           setTimeout(() => resolve({ __timeout: true }), DATA_PRELOAD_TIMEOUT_MS);
         });
-
         const result = await Promise.race([loadPromise, timeoutPromise]);
         const elapsed = Date.now() - startTime;
 
         if (result && result.__timeout) {
-          console.warn(`[Boot] ⚠️ Preload TIMEOUT (attempt ${attempt + 1})`);
-
+          console.warn(`[Preload] ⚠️ TIMEOUT (attempt ${attempt + 1})`);
           if (attempt === 0) {
             await sleep(PRELOAD_RETRY_DELAY_MS);
             continue;
           }
-
-          // Background continue
           loadPromise
             .then((r) => {
               if (r && r.success) {
-                console.log('[Boot] ✅ Data loaded late in background');
+                console.log('[Preload] ✅ Data loaded late in background');
                 dataReady = true;
                 window.dispatchEvent(new CustomEvent('pkd:data-ready'));
               }
             })
-            .catch((e) => console.warn('[Boot] Late load error:', e.message));
-
+            .catch((e) => console.warn('[Preload] Late load error:', e.message));
           return { success: false, error: 'timeout', timeout: true };
         }
 
         if (result && result.success) {
-          console.log(`[Boot] ✅ Data loaded in ${elapsed}ms via ${result.source || 'unknown'}`);
+          console.log(`[Preload] ✅ Data loaded in ${elapsed}ms`);
+          dataReady = true;
+          window.dispatchEvent(new CustomEvent('pkd:data-ready'));
           return { success: true, elapsed };
         }
 
         lastError = result?.error || 'Unknown error';
-
         if (attempt < PRELOAD_MAX_ATTEMPTS - 1) {
-          console.warn(`[Boot] ⚠️ Load failed (attempt ${attempt + 1}), retrying...`);
           await sleep(PRELOAD_RETRY_DELAY_MS);
           continue;
         }
-
         return { success: false, error: lastError };
       } catch (err) {
         lastError = err.message;
-        console.warn(`[Boot] ⚠️ Preload attempt ${attempt + 1} failed:`, err.message);
-
         if (attempt < PRELOAD_MAX_ATTEMPTS - 1) {
           await sleep(PRELOAD_RETRY_DELAY_MS);
           continue;
@@ -611,56 +484,62 @@ async function preloadAllData() {
         return { success: false, error: lastError };
       }
     }
-
     return { success: false, error: lastError || 'All attempts failed' };
   } catch (e) {
-    const elapsed = Date.now() - startTime;
-    console.warn(`[Boot] ⚠️ Preload failed after ${elapsed}ms:`, e.message);
+    console.warn(`[Preload] ⚠️ Failed after ${Date.now() - startTime}ms:`, e.message);
     return { success: false, error: e.message };
   }
 }
 
 // ============================================================
-//   PRELOAD FRAGMENTS + MODULES
+//   PRELOAD FRAGMENTS + MODULES — Background
 // ============================================================
 async function preloadAllFragmentsAndModules() {
-  const totalRoutes = Object.keys(ROUTES).length;
   const entries = Object.entries(ROUTES);
+  const total = entries.length * 2;
   let loaded = 0;
-  const total = totalRoutes * 2;
 
-  const tasks = entries.flatMap(([route, cfg]) => {
-    const htmlTask = fetch(cfg.html, { cache: 'force-cache' })
-      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); })
-      .then(html => {
-        if (html && html.trim() && router) router.fragmentCache.set(cfg.html, html);
+  console.log(`[Preload] ⚡ Preloading ${entries.length} fragments + modules (bg)...`);
+
+  const fragmentQueue = [...entries];
+  const jsQueue = [...entries];
+
+  async function worker(queue, type) {
+    while (queue.length > 0) {
+      if (bgPreloadAbort?.signal.aborted) return;
+      const [route, cfg] = queue.shift();
+      try {
+        if (type === 'fragment') {
+          const res = await fetch(cfg.html, { cache: 'force-cache' });
+          if (res.ok) {
+            const html = await res.text();
+            if (html && html.trim() && router) router.fragmentCache.set(cfg.html, html);
+          }
+        } else {
+          await safeImport(cfg.js, { silent: true });
+        }
         loaded++;
-        updateLoaderProgress(loaded, total);
-      })
-      .catch((err) => {
-        console.warn(`[Boot] ⚠️ Fragment failed: ${cfg.html}`);
+        emitPreloadProgress(loaded, total, type === 'fragment' ? 'fragment' : 'module');
+      } catch (e) {
         loaded++;
-        updateLoaderProgress(loaded, total);
-      });
+        emitPreloadProgress(loaded, total, 'skip');
+      }
+    }
+  }
 
-    const jsTask = safeImport(cfg.js, { silent: true })
-      .then(() => { loaded++; updateLoaderProgress(loaded, total); })
-      .catch((err) => {
-        console.warn(`[Boot] ⚠️ Module failed: ${cfg.js}`);
-        loaded++;
-        updateLoaderProgress(loaded, total);
-      });
+  const workers = [];
+  for (let i = 0; i < BG_FRAGMENT_CONCURRENCY; i++) {
+    workers.push(worker(fragmentQueue, 'fragment'));
+    workers.push(worker(jsQueue, 'module'));
+  }
 
-    return [htmlTask, jsTask];
-  });
-
-  await Promise.allSettled(tasks);
+  await Promise.allSettled(workers);
 
   const failedCount = window.__pkdFailedModules.size;
   if (failedCount > 0) {
-    console.warn(`[Boot] ⚠️ ${failedCount} module(s) failed — retry background`);
+    console.warn(`[Preload] ⚠️ ${failedCount} module(s) failed — retry scheduled`);
   }
-  console.log(`[Boot] ✅ Preloaded ${totalRoutes} fragments + ${totalRoutes} modules`);
+  console.log(`[Preload] ✅ Preloaded ${entries.length} fragments + ${entries.length} modules`);
 }
 
 // ============================================================
@@ -669,7 +548,6 @@ async function preloadAllFragmentsAndModules() {
 function preloadQuizQuestions() {
   setTimeout(async () => {
     console.log('[Boot] ⚡ Preloading quiz questions...');
-
     const tasks = [
       safeImport(BASE_PATH + 'views/admin/pretest.js', { silent: true })
         .then(mod => mod && typeof mod.preloadData === 'function' ? mod.preloadData() : { success: false })
@@ -678,7 +556,6 @@ function preloadQuizQuestions() {
         .then(mod => mod && typeof mod.preloadData === 'function' ? mod.preloadData() : { success: false })
         .catch(e => ({ success: false, error: e.message })),
     ];
-
     const results = await Promise.allSettled(tasks);
     results.forEach((r, i) => {
       const kind = i === 0 ? 'pretest' : 'posttest';
@@ -696,10 +573,8 @@ function scheduleFailedModuleRetry() {
   setTimeout(async () => {
     const failed = window.__pkdFailedModules;
     if (!failed || failed.size === 0) return;
-
     console.log(`[Boot] 🔄 Retrying ${failed.size} failed module(s)...`);
     const urls = Array.from(failed.keys());
-
     for (const url of urls) {
       const info = failed.get(url);
       if (info && info.count >= FAILED_MODULE_MAX_RETRY) continue;
@@ -708,7 +583,6 @@ function scheduleFailedModuleRetry() {
         console.log(`[Boot] ✅ Retry OK: ${url}`);
       } catch (e) { /* silent */ }
     }
-
     if (failed.size > 0) scheduleFailedModuleRetry();
   }, FAILED_MODULE_RETRY_DELAY_MS);
 }
@@ -728,38 +602,22 @@ function scheduleFailedModuleRetry() {
 // ============================================================
 function startAutoSync() {
   if (autoSyncInterval) return;
-
-  console.log(
-    `[AutoSync] ✅ Started (interval=${AUTO_SYNC_INTERVAL_MS/1000}s, ` +
-    `minGap=${MIN_SYNC_GAP_MS/1000}s, idle=${IDLE_THRESHOLD_MS/60000}min)`
-  );
+  console.log(`[AutoSync] ✅ Started (interval=${AUTO_SYNC_INTERVAL_MS/1000}s)`);
 
   autoSyncInterval = setInterval(async () => {
     if (document.hidden) return;
     if (isSyncing) return;
-
-    const idleMs = Date.now() - lastUserActivity;
-    if (idleMs > IDLE_THRESHOLD_MS) return;
-
+    if (Date.now() - lastUserActivity > IDLE_THRESHOLD_MS) return;
     if (!adminModule) return;
-
-    const sinceLast = Date.now() - lastSyncAt;
-    if (sinceLast < MIN_SYNC_GAP_MS) return;
+    if (Date.now() - lastSyncAt < MIN_SYNC_GAP_MS) return;
 
     try {
       const circuit = getCircuitState();
-      if (circuit && circuit.isOpen) {
-        console.log(
-          `[AutoSync] 🔴 Circuit OPEN (${circuit.failures} failures) — ` +
-          `wait ${Math.round(circuit.remainingMs/1000)}s`
-        );
-        return;
-      }
+      if (circuit && circuit.isOpen) return;
     } catch (e) { /* silent */ }
 
     isSyncing = true;
     lastSyncAt = Date.now();
-
     try {
       const result = await adminModule.loadAllData(false);
       if (result && result.success && !result.skipped) {
@@ -767,15 +625,10 @@ function startAutoSync() {
       }
     } catch (e) {
       const msg = String(e.message || '').toLowerCase();
-      const isCors = msg.includes('failed to fetch') || msg.includes('network');
-
-      console.warn(`[AutoSync] ⚠️ Failed: ${e.message}`);
-
-      if (isCors && !corsErrorShown) {
+      if ((msg.includes('failed to fetch') || msg.includes('network')) && !corsErrorShown) {
         corsErrorShown = true;
-        try {
-          showToast('Server sedang sibuk. Data lama tetap ditampilkan.', 'warning');
-        } catch (err) { /* silent */ }
+        try { showToast('Server sedang sibuk. Data lama tetap ditampilkan.', 'warning'); }
+        catch (err) { /* silent */ }
         setTimeout(() => { corsErrorShown = false; }, 5 * 60 * 1000);
       }
     } finally {
@@ -813,13 +666,10 @@ function bindMobileTopbarButtons() {
   const themeBtn = document.getElementById('mobileThemeBtn');
   if (!themeBtn || themeBtn.dataset.bound === '1') return;
   themeBtn.dataset.bound = '1';
-
   themeBtn.addEventListener('click', (e) => {
     e.preventDefault();
     window.dispatchEvent(new CustomEvent('theme:toggle'));
   });
-
-  console.log('[Boot] ✅ Mobile theme button bound');
 }
 
 // ============================================================
@@ -828,18 +678,8 @@ function bindMobileTopbarButtons() {
 function installSidebarDrawerListeners() {
   if (window.__pkdSidebarDrawerListenersInstalled) return;
   window.__pkdSidebarDrawerListenersInstalled = true;
-
-  window.addEventListener('sidebar:mobile-opened', () => {
-    isMobileDrawerOpen = true;
-    console.log('[App] 📱 Mobile sidebar opened');
-  });
-
-  window.addEventListener('sidebar:mobile-closed', () => {
-    isMobileDrawerOpen = false;
-    console.log('[App] 📱 Mobile sidebar closed');
-  });
-
-  console.log('[Boot] ✅ Sidebar drawer listeners installed');
+  window.addEventListener('sidebar:mobile-opened', () => { isMobileDrawerOpen = true; });
+  window.addEventListener('sidebar:mobile-closed', () => { isMobileDrawerOpen = false; });
 }
 
 // ============================================================
@@ -850,10 +690,8 @@ function installNetworkListeners() {
   window.__pkdNetworkListenersInstalled = true;
 
   window.addEventListener('online', () => {
-    console.log('[App] 🌐 Online — reloading data');
-    try { showToast('Koneksi kembali. Menyegarkan data...', 'success'); }
-    catch (e) { /* silent */ }
-
+    console.log('[App] 🌐 Online');
+    try { showToast('Koneksi kembali. Menyegarkan data...', 'success'); } catch (e) {}
     if (adminModule && typeof adminModule.loadAllData === 'function') {
       adminModule.loadAllData(true).catch(() => {});
     }
@@ -861,29 +699,21 @@ function installNetworkListeners() {
 
   window.addEventListener('offline', () => {
     console.log('[App] 📴 Offline');
-    try { showToast('Koneksi terputus. Cek internet Anda.', 'warning'); }
-    catch (e) { /* silent */ }
+    try { showToast('Koneksi terputus. Cek internet Anda.', 'warning'); } catch (e) {}
   });
-
-  console.log('[Boot] ✅ Network listeners installed');
 }
 
 // ============================================================
-//   BOOT SEQUENCE
+//   BOOT SEQUENCE v28.6.1 — NON-BLOCKING
 // ============================================================
 async function boot() {
-  if (isBooted) { console.warn('[Boot] Skip.'); return; }
+  if (isBooted) return;
   isBooted = true;
 
   console.log(`[Boot] Starting PKD GP Ansor Admin v${APP_VERSION}...`);
   const bootStart = Date.now();
 
-  // 0. Cek koneksi & config
-  if (!isOnline()) {
-    console.warn('[Boot] ⚠️ Browser offline');
-    updateLoaderText('Menunggu koneksi...');
-  }
-
+  // ==== STEP 1: Validasi konfigurasi ====
   if (!isScriptUrlValid()) {
     console.error('[Boot] ❌ SCRIPT_URL tidak valid');
     hideInitialLoader();
@@ -891,23 +721,21 @@ async function boot() {
     return;
   }
 
-  // 1. Auth state
+  // ==== STEP 2: Auth check ====
   try { loadAuthState(); }
   catch (e) { console.error('[Boot] loadAuthState failed:', e); }
 
-  // 2. Role check
   const role = getUserRole();
-  if (role !== 'admin') {
-    console.warn('[Boot] Non-admin:', role);
+  // ⭐ Terima admin & superadmin
+  if (role !== 'admin' && role !== 'superadmin') {
+    console.warn('[Boot] Akses ditolak. Role:', role);
     window.location.replace(LOGIN_PATH);
     return;
   }
 
-  // 3. Navbar
-  try { updateNavbarMenu(); }
-  catch (e) { console.warn('[Boot] updateNavbarMenu failed:', e); }
+  try { updateNavbarMenu(); } catch (e) { console.warn('[Boot] updateNavbarMenu:', e); }
 
-  // 4. Partials
+  // ==== STEP 3: Load partials (sidebar + bottom nav) ====
   try {
     await loadPartialsWithRetry();
     console.log('[Boot] ✅ Partials loaded');
@@ -920,15 +748,14 @@ async function boot() {
     return;
   }
 
-  // 5. View container
+  // ==== STEP 4: Cek view container ====
   const viewContainer = findElement(['view-container', 'appOutlet']);
   if (!viewContainer) {
-    console.error('[Boot] #view-container tidak ditemukan');
     renderShellError('Elemen #view-container tidak ditemukan di DOM.');
     return;
   }
 
-  // 6. Create router
+  // ==== STEP 5: Init router ====
   try {
     router = new Router(viewContainer, ROUTES, {
       defaultRoute: DEFAULT_ROUTE,
@@ -949,84 +776,24 @@ async function boot() {
     return;
   }
 
-  // 6b. Normalize initial hash
+  // ==== STEP 6: Normalize hash ====
   const currentHash = window.location.hash;
   if (currentHash) {
     const normalized = normalizeRoute(currentHash);
     if (normalized !== currentHash) {
-      console.log(`[Boot] 🔄 Normalizing initial hash: "${currentHash}" → "${normalized}"`);
-      try {
-        history.replaceState(null, '', normalized);
-      } catch (e) {
-        window.location.hash = normalized;
-      }
+      try { history.replaceState(null, '', normalized); }
+      catch (e) { window.location.hash = normalized; }
     }
   }
 
-  // 7. PARALLEL PRELOAD
-  updateLoaderText('Memuat menu & data...');
-
-  const fragmentsPromise = preloadAllFragmentsAndModules();
-  const dataPromise = preloadAllData();
-  const validatePromise = validateRouteFiles();
-
-  await Promise.allSettled([fragmentsPromise, dataPromise, validatePromise]);
-
-  console.log('[Boot] ✅ Preload complete');
-
-  // 7b. Verify data ready
-  updateLoaderText('Memverifikasi data...');
-
-  const isReady = await waitForDataReady();
-
-  if (isReady) {
-    dataReady = true;
-    window.dispatchEvent(new CustomEvent('pkd:data-ready'));
-
-    const stats = adminModule && typeof adminModule.getStats === 'function'
-      ? adminModule.getStats()
-      : {};
-    console.log('[Boot] ✅ Data verified ready:', {
-      peserta: stats.totalPeserta || 0,
-      sesi: stats.totalSesi || 0,
-      materi: stats.totalMateri || 0,
-      alumni: stats.totalAlumni || 0,
-      angkatan: stats.totalAngkatan || 0,
-    });
-  } else {
-    // Cek apakah fatal: tidak ada data & ada error
-    const adminState = adminModule?.getState?.() || {};
-    const hasError = adminState.lastError;
-    const hasData = adminModule?.hasData?.() || false;
-
-    if (!hasData && hasError) {
-      console.error('[Boot] ❌ Fatal: No data & connection error');
-      hideInitialLoader();
-      const isCors = String(hasError).toLowerCase().includes('cors') ||
-                     String(hasError).toLowerCase().includes('failed to fetch');
-      renderConnectionError(hasError, isCors);
-      return;
-    }
-
-    console.warn('[Boot] ⚠️ Data not verified — view akan show skeleton');
-  }
-
-  preloadQuizQuestions();
-  scheduleFailedModuleRetry();
-
-  // 8. Set default hash
+  // ==== STEP 7: Pastikan hash default ====
   const hash = window.location.hash;
   if (!hash || hash === '#' || hash === '#/') {
-    window.location.hash = DEFAULT_ROUTE;
-  } else {
-    const normalized = normalizeRoute(hash);
-    if (normalized !== hash) {
-      console.log(`[Boot] 🔄 Normalizing hash before router.start()`);
-      window.location.hash = normalized;
-    }
+    try { history.replaceState(null, '', DEFAULT_ROUTE); }
+    catch (e) { window.location.hash = DEFAULT_ROUTE; }
   }
 
-  // 9. Start SPA
+  // ==== STEP 8: Start router — halaman pertama muncul ====
   updateLoaderText('Menyiapkan halaman...');
   try {
     router.start();
@@ -1037,41 +804,67 @@ async function boot() {
     return;
   }
 
-  // 10. Hide loader
-  updateLoaderText('Siap!');
+  // ==== STEP 9: ⚡ MARK APP LOADED — loader hilang SEKARANG ====
   hideInitialLoader();
   showAppShell();
   window.__pkdAppLoaded = true;
-  window.dispatchEvent(new CustomEvent('pkd:app-loaded'));
+  window.dispatchEvent(new CustomEvent(EVT_APP_LOADED));
+  console.log(`[Boot] ✅ App loaded in ${Date.now() - bootStart}ms — pkd:app-loaded fired`);
 
-  // 11. Interactive features
-  await mountInteractiveFeatures();
-
-  // 11b. Mobile topbar buttons
+  // ==== STEP 10: Mount interactive features ====
+  await mountInteractiveFeatures().catch(() => {});
   bindMobileTopbarButtons();
-
-  // 11c. Sidebar drawer listeners
   installSidebarDrawerListeners();
-
-  // 11d. Network listeners
   installNetworkListeners();
-
-  // 12. Auto-sync
   startAutoSync();
-
-  // 13. Global handlers
   installKeyboardShortcuts();
   installBeforeUnloadGuard();
   installBfcacheGuard();
   installTitleUpdate();
   installHashChangeNormalizer();
 
-  // 14. Done
-  const totalBoot = Date.now() - bootStart;
+  // ==== STEP 11: ⚡ BACKGROUND PRELOAD — JANGAN DI-AWAIT ====
+  setTimeout(() => {
+    if (!window.__pkdAppLoaded) return;
+
+    bgPreloadAbort = new AbortController();
+    isBgPreloading = true;
+
+    console.log('[Boot] ⚡ Starting background preload...');
+
+    Promise.allSettled([
+      preloadAllData().then(result => {
+        if (!result.success) {
+          console.warn('[Boot] ⚠️ Data preload failed — dashboard pakai skeleton');
+        }
+      }),
+      preloadAllFragmentsAndModules(),
+    ]).finally(() => {
+      isBgPreloading = false;
+      emitPreloadDone();
+      console.log(`[Boot] ✅ Background preload complete in ${Date.now() - bootStart}ms total`);
+
+      const hasData = adminModule?.hasData?.() || false;
+      const adminState = adminModule?.getState?.() || {};
+      const hasError = adminState.lastError;
+
+      if (!hasData && hasError && !dataReady) {
+        console.error('[Boot] ❌ Fatal: No data & connection error');
+        try {
+          showToast('Gagal memuat data. Coba refresh halaman.', 'error');
+        } catch (e) { /* silent */ }
+      }
+    });
+
+    preloadQuizQuestions();
+    scheduleFailedModuleRetry();
+  }, BG_PRELOAD_DELAY_MS);
+
+  // ==== STEP 12: Log summary ====
   console.log(
     `%c PKD GP Ansor Bantul — SPA v${APP_VERSION} `,
     'background:#2563eb;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;',
-    `Routes: ${getRouteCount()} | Aliases: ${Object.keys(ROUTE_ALIASES).length} | Boot: ${totalBoot}ms | Data: ${dataReady ? '✅ Ready' : '⚠️ Skeleton'}`
+    `Routes: ${getRouteCount()} | Boot: ${Date.now() - bootStart}ms | Shell: ✅ Ready | Data: ⏳ Background`
   );
 }
 
@@ -1085,11 +878,8 @@ function installHashChangeNormalizer() {
   window.addEventListener('hashchange', function () {
     const raw = window.location.hash;
     if (!raw) return;
-
     const normalized = normalizeRoute(raw);
     if (normalized === raw) return;
-
-    console.log(`[HashNormalizer] 🔄 Auto-fix: "${raw}" → "${normalized}"`);
     try {
       history.replaceState(null, '', normalized);
       if (router && typeof router.navigate === 'function') {
@@ -1113,21 +903,14 @@ function installKeyboardShortcuts() {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
     if (e.ctrlKey || e.metaKey) return;
     if (!e.altKey) return;
-
     if (isMobile() && isMobileDrawerOpen) return;
 
     const key = String(e.key || '').toLowerCase();
     const routes = {
-      'd': '#/admin/dashboard',
-      'p': '#/admin/peserta',
-      'a': '#/admin/sesi-absen',
-      's': '#/admin/skrining',
-      'r': '#/admin/rtl',
-      'q': '#/admin/tanda-tangan',
-      'm': '#/admin/materi',
-      'k': '#/admin/kader',
-      't': '#/admin/tim-instruktur',
-      'l': '#/admin/angkatan-pkd',
+      'd': '#/admin/dashboard', 'p': '#/admin/peserta', 'a': '#/admin/sesi-absen',
+      's': '#/admin/skrining', 'r': '#/admin/rtl', 'j': '#/admin/laporan-lpj',
+      'q': '#/admin/tanda-tangan', 'm': '#/admin/materi', 'k': '#/admin/kader',
+      't': '#/admin/tim-instruktur', 'l': '#/admin/angkatan-pkd',
     };
     if (routes[key]) {
       e.preventDefault();
@@ -1142,7 +925,6 @@ function installKeyboardShortcuts() {
 function installBeforeUnloadGuard() {
   if (window.__pkdUnloadGuardInstalled) return;
   window.__pkdUnloadGuardInstalled = true;
-
   window.addEventListener('beforeunload', function (e) {
     if (!document.querySelector('.modal.show')) return;
     e.preventDefault();
@@ -1157,13 +939,13 @@ function installBeforeUnloadGuard() {
 function installBfcacheGuard() {
   if (window.__pkdBfcacheGuardInstalled) return;
   window.__pkdBfcacheGuardInstalled = true;
-
   window.addEventListener('pageshow', function (e) {
     if (!e.persisted) return;
     if (!window.__pkdAppLoaded) return;
     try {
       const role = getUserRole();
-      if (role !== 'admin') window.location.replace(LOGIN_PATH);
+      // ⭐ Terima admin & superadmin
+      if (role !== 'admin' && role !== 'superadmin') window.location.replace(LOGIN_PATH);
     } catch (err) {
       window.location.replace(LOGIN_PATH);
     }
@@ -1176,24 +958,26 @@ function installBfcacheGuard() {
 function installTitleUpdate() {
   if (window.__pkdTitleUpdateInstalled) return;
   window.__pkdTitleUpdateInstalled = true;
-
   window.addEventListener('routeChanged', function (e) {
     const detail = e && e.detail;
     if (!detail || !detail.path) return;
-
     const path = detail.path.replace('#/admin/', '').replace(/\//g, ' ');
     const title = path.split(' ').map(w =>
       w.charAt(0).toUpperCase() + w.slice(1)
     ).join(' ');
-
     document.title = (title || 'Admin') + ' · PKD GP Ansor Bantul';
-
     const topbarTitle = document.getElementById('mobileTopbarTitle');
-    if (topbarTitle) {
-      topbarTitle.textContent = title || 'PKD GP Ansor';
-    }
+    if (topbarTitle) topbarTitle.textContent = title || 'PKD GP Ansor';
   });
 }
+
+// ============================================================
+//   CLEANUP
+// ============================================================
+window.addEventListener('beforeunload', () => {
+  try { bgPreloadAbort?.abort(); } catch (e) {}
+  stopAutoSync();
+});
 
 // ============================================================
 //   AUTO-START
@@ -1210,6 +994,7 @@ if (document.readyState === 'loading') {
 window.__pkd = {
   version: APP_VERSION,
   isDataReady: () => dataReady,
+  isBgPreloading: () => isBgPreloading,
 
   getRouter: () => router,
   getRoutes: () => ROUTES,
@@ -1247,9 +1032,7 @@ window.__pkd = {
     try {
       const mod = await import('./core/api.js');
       return await mod.testConnection();
-    } catch (e) {
-      return false;
-    }
+    } catch (e) { return false; }
   },
 
   getFailedModules: () => {
@@ -1273,13 +1056,13 @@ window.__pkd = {
   stopAutoSync,
   isAutoSyncRunning: () => !!autoSyncInterval,
   getStats: () => adminModule && typeof adminModule.getStats === 'function'
-    ? adminModule.getStats()
-    : null,
+    ? adminModule.getStats() : null,
 
   diagnose: async () => {
     const report = {
       version: APP_VERSION,
       dataReady,
+      isBgPreloading,
       isSyncing,
       isMobileDrawerOpen,
       isMobile: isMobile(),
@@ -1296,37 +1079,18 @@ window.__pkd = {
     catch (e) { report.circuit = 'unavailable'; }
     try { report.stats = adminModule?.getStats?.() || null; }
     catch (e) { report.stats = null; }
-    try { report.routeFiles = await validateRouteFiles(); }
-    catch (e) { report.routeFiles = 'check failed'; }
-
     console.table(report);
     return report;
   },
 
   checkRoutes: async () => {
-    const results = [];
-    for (const [route, config] of Object.entries(ROUTES)) {
-      try {
-        const [htmlRes, jsRes] = await Promise.all([
-          fetch(config.html, { method: 'HEAD', cache: 'no-store' }).catch(() => ({ ok: false, status: 0 })),
-          fetch(config.js, { method: 'HEAD', cache: 'no-store' }).catch(() => ({ ok: false, status: 0 })),
-        ]);
-        results.push({
-          route: route.replace('#/admin/', ''),
-          html: htmlRes.status,
-          js: jsRes.status,
-          ok: htmlRes.ok && jsRes.ok ? '✅' : '❌',
-        });
-      } catch (e) {
-        results.push({ route, error: e.message, ok: '❌' });
-      }
-    }
+    const results = await validateRouteFiles();
     console.table(results);
     return results;
   },
 };
 
 console.log(
-  '%c App v28.1.0 — Connection Resilience Edition ',
+  '%c App v28.6.1 — Complete Edition ',
   'background:#2563eb;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;'
 );

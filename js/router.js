@@ -1,31 +1,18 @@
 // ============================================================
-// js/router.js — v27.2.2 ROBUST MODULE LOAD EDITION
-// ============================================================
-// CHANGELOG v27.2.2 (dari v27.2.0):
-//   ✅ FIX CRITICAL: Dynamic import ERR_ABORTED → retry + fallback
-//   ✅ NEW: _loadModule dengan retry 2x + cache buster
-//   ✅ NEW: Skip retry kalau error non-retryable (syntax error, dll)
-//   ✅ NEW: Track failed module ke window.__pkdFailedModules
-//   ✅ FIX: Race-safe navigation (pending queue tetap robust)
-//   ✅ FIX: Error UI menampilkan info retry
-//   ✅ KEEP: Prefetch semua route
-//   ✅ KEEP: Cache buster OFF untuk HTML fragment
-//   ✅ KEEP: HTML fragment cache + retry (1×)
+// js/router.js — v27.2.3 FRESH FRAGMENT & ROBUST MODULE LOAD
 // ============================================================
 
 const DEFAULT_OPTIONS = {
   defaultRoute: '#/admin/dashboard',
   scrollBehavior: 'top',
   useCacheBuster: false,
+  cacheFragmentInMemory: false,
   showLoadingUI: true,
   maxRetries: 2,
   debug: false,
-  prefetchEnabled: true,
+  prefetchEnabled: false,
 };
 
-// ============================================================
-//   ROUTER CLASS
-// ============================================================
 class Router {
   constructor(container, routes, options = {}) {
     if (!container || !(container instanceof HTMLElement)) {
@@ -39,7 +26,6 @@ class Router {
     this.routes = routes;
     this.options = { ...DEFAULT_OPTIONS, ...options };
 
-    // STATE
     this.currentRoute = null;
     this.currentHash = null;
     this.currentCleanup = null;
@@ -51,16 +37,13 @@ class Router {
     this.fragmentCache = new Map();
     this.failedRoutes = new Set();
 
-    // Pending queue
     this.pendingHash = null;
     this.pendingForce = false;
 
-    // BIND
     this._onHashChange = this._onHashChange.bind(this);
     this._onRouterNavigate = this._onRouterNavigate.bind(this);
     this._onPopState = this._onPopState.bind(this);
 
-    // LISTENERS
     window.addEventListener('hashchange', this._onHashChange);
     window.addEventListener('router:navigate', this._onRouterNavigate);
     window.addEventListener('popstate', this._onPopState);
@@ -69,10 +52,6 @@ class Router {
       console.log('[Router] Initialized', Object.keys(routes).length, 'routes');
     }
   }
-
-  /* ============================================================
-     PUBLIC API
-     ============================================================ */
 
   start() {
     if (this.hasStarted) {
@@ -118,12 +97,8 @@ class Router {
   }
 
   async reload() {
-    if (this.currentRoute) {
-      const route = this._resolveRoute(this.currentRoute);
-      if (route && route.html) {
-        this.fragmentCache.delete(route.html);
-      }
-    }
+    this.fragmentCache.clear();
+    this.failedRoutes.clear();
     await this._render(true);
   }
 
@@ -163,10 +138,6 @@ class Router {
     if (this.options.debug) console.log('[Router] Destroyed');
   }
 
-  /* ============================================================
-     EVENT HANDLERS
-     ============================================================ */
-
   _onHashChange() { this._render(); }
   _onPopState() { this._render(); }
 
@@ -176,9 +147,6 @@ class Router {
     this.navigate(hash);
   }
 
-  /* ============================================================
-     CORE RENDER — SKIP-IF-MOUNTED
-     ============================================================ */
   async _render(force = false) {
     const rawHash = window.location.hash || this.options.defaultRoute;
     const { path: hashPath, query } = this._parseHash(rawHash);
@@ -194,7 +162,6 @@ class Router {
       return;
     }
 
-    // ===== SKIP-IF-MOUNTED =====
     const isSameRoute = this.currentHash === rawHash;
     const isMounted = !!this.currentModule;
 
@@ -216,7 +183,6 @@ class Router {
       return;
     }
 
-    // ===== Pending queue =====
     if (this.isRendering) {
       if (this.options.debug) {
         console.log('[Router] Render in progress, queue pending:', rawHash);
@@ -231,18 +197,14 @@ class Router {
     this.isRendering = true;
 
     try {
-      // STEP 1: Cleanup previous
       await this._cleanupPrevious();
-
       if (myToken !== this.navigationToken) return;
 
-      // STEP 2: Loading UI
-      const isCached = this.fragmentCache.has(route.html);
+      const isCached = this.options.cacheFragmentInMemory && this.fragmentCache.has(route.html);
       if (this.options.showLoadingUI && !isCached) {
         this._showLoading();
       }
 
-      // STEP 3: Load fragment
       let html;
       try {
         html = await this._loadFragment(route.html, force);
@@ -258,13 +220,10 @@ class Router {
 
       if (myToken !== this.navigationToken) return;
 
-      // STEP 4: Inject HTML
       this.container.innerHTML = html;
 
-      // STEP 5: Load & mount JS module — v27.2.2 ROBUST
       try {
         const mod = await this._loadModule(route.js);
-
         if (myToken !== this.navigationToken) return;
 
         this.currentModule = mod;
@@ -286,14 +245,16 @@ class Router {
           }
         } else if (mod && typeof mod.default === 'function') {
           const cleanup = await mod.default({
-            path: hashPath, query,
+            path: hashPath,
+            query,
             outlet: this.container,
             router: this,
           });
           this.currentCleanup = typeof cleanup === 'function' ? cleanup : null;
         } else if (mod && mod.default && typeof mod.default.mount === 'function') {
           const cleanup = await mod.default.mount({
-            path: hashPath, query,
+            path: hashPath,
+            query,
             outlet: this.container,
             router: this,
           });
@@ -313,7 +274,6 @@ class Router {
         return;
       }
 
-      // STEP 6: Finalize
       this.currentRoute = hashPath;
       this.currentHash = rawHash;
 
@@ -325,7 +285,6 @@ class Router {
       }));
 
       if (this.options.debug) console.log('[Router] ✅ Rendered:', hashPath);
-
     } finally {
       this.isNavigating = false;
       this.isRendering = false;
@@ -335,10 +294,6 @@ class Router {
         const nextForce = this.pendingForce;
         this.pendingHash = null;
         this.pendingForce = false;
-
-        if (this.options.debug) {
-          console.log('[Router] Processing pending render:', nextHash);
-        }
 
         setTimeout(() => {
           if (window.location.hash === nextHash || nextForce) {
@@ -351,9 +306,6 @@ class Router {
     }
   }
 
-  /* ============================================================
-     CLEANUP
-     ============================================================ */
   async _cleanupPrevious() {
     if (typeof this.currentCleanup === 'function') {
       try {
@@ -377,15 +329,13 @@ class Router {
     } catch (e) { /* silent */ }
   }
 
-  /* ============================================================
-     FRAGMENT LOADER
-     ============================================================ */
   async _loadFragment(url, force = false) {
-    if (!force && this.fragmentCache.has(url)) {
+    if (!force && this.options.cacheFragmentInMemory && this.fragmentCache.has(url)) {
       return this.fragmentCache.get(url);
     }
 
-    const cacheBuster = force && this.options.useCacheBuster ? `?v=${Date.now()}` : '';
+    const sep = url.includes('?') ? '&' : '?';
+    const cacheBuster = (force || this.options.useCacheBuster) ? `${sep}v=${Date.now()}` : '';
     const finalUrl = url + cacheBuster;
     const maxRetry = this.options.maxRetries;
     let lastError = null;
@@ -395,7 +345,7 @@ class Router {
         const res = await fetch(finalUrl, {
           method: 'GET',
           headers: { 'Accept': 'text/html' },
-          cache: force ? 'no-store' : 'force-cache',
+          cache: 'no-store',
         });
 
         if (!res.ok) {
@@ -408,7 +358,9 @@ class Router {
           throw new Error('Konten HTML kosong');
         }
 
-        this.fragmentCache.set(url, html);
+        if (this.options.cacheFragmentInMemory) {
+          this.fragmentCache.set(url, html);
+        }
         this.failedRoutes.delete(url);
         return html;
       } catch (e) {
@@ -424,39 +376,29 @@ class Router {
     throw lastError || new Error('Gagal load fragment setelah retry');
   }
 
-  /* ============================================================
-     MODULE LOADER — v27.2.2 ROBUST RETRY
-     ============================================================ */
   async _loadModule(url) {
     const maxRetry = this.options.maxRetries;
     let lastError = null;
 
     for (let attempt = 0; attempt <= maxRetry; attempt++) {
       try {
-        if (this.options.debug) {
-          console.log(`[Router] Loading module (attempt ${attempt + 1}/${maxRetry + 1}):`, url);
-        }
-
-        // Cache buster HANYA saat retry (attempt > 0)
+        const sep = url.includes('?') ? '&' : '?';
         const importUrl = attempt === 0
           ? url
-          : `${url}?retry=${Date.now()}&attempt=${attempt}`;
+          : `${url}${sep}retry=${Date.now()}&attempt=${attempt}`;
 
         const mod = await import(/* @vite-ignore */ importUrl);
 
-        // ✅ Sukses — hapus dari failed registry
         if (window.__pkdFailedModules && window.__pkdFailedModules.has(url)) {
           window.__pkdFailedModules.delete(url);
           console.log(`[Router] ✅ Module recovered: ${url}`);
         }
 
         return mod;
-
       } catch (e) {
         lastError = e;
         const msg = String(e?.message || e || '');
 
-        // Skip retry untuk error yang tidak akan pulih dengan retry
         const isRetryable =
           msg.includes('Failed to fetch') ||
           msg.includes('ERR_ABORTED') ||
@@ -474,7 +416,6 @@ class Router {
           console.warn(`[Router] Module retry ${attempt + 1}/${maxRetry}: ${url} — ${msg}`);
           await this._sleep(400 * (attempt + 1));
         } else {
-          // Track sebagai failed untuk background retry
           if (window.__pkdFailedModules) {
             const info = window.__pkdFailedModules.get(url) || { count: 0, lastError: '' };
             window.__pkdFailedModules.set(url, {
@@ -491,40 +432,25 @@ class Router {
     throw lastError || new Error('Module load failed');
   }
 
-  /* ============================================================
-     ROUTE RESOLVER
-     ============================================================ */
   _resolveRoute(hashPath) {
     if (!hashPath) return null;
-
     if (this.routes[hashPath]) return this.routes[hashPath];
-
     const withHash = hashPath.startsWith('#') ? hashPath : '#' + hashPath;
     if (this.routes[withHash]) return this.routes[withHash];
-
     const withoutHash = hashPath.startsWith('#') ? hashPath.slice(1) : hashPath;
     if (this.routes[withoutHash]) return this.routes[withoutHash];
-
     return null;
   }
 
-  /* ============================================================
-     HASH PARSER
-     ============================================================ */
   _parseHash(rawHash) {
     if (!rawHash) return { path: '', query: {} };
-
     const hashOnly = rawHash.startsWith('#') ? rawHash : '#' + rawHash;
     const qIdx = hashOnly.indexOf('?');
-
-    if (qIdx === -1) {
-      return { path: hashOnly, query: {} };
-    }
+    if (qIdx === -1) return { path: hashOnly, query: {} };
 
     const path = hashOnly.slice(0, qIdx);
     const queryStr = hashOnly.slice(qIdx + 1);
     const query = {};
-
     try {
       new URLSearchParams(queryStr).forEach((v, k) => {
         query[k] = v;
@@ -532,7 +458,6 @@ class Router {
     } catch (e) {
       console.warn('[Router] Gagal parse query:', queryStr);
     }
-
     return { path, query };
   }
 
@@ -541,11 +466,7 @@ class Router {
     return hash.startsWith('#') ? hash : '#' + hash;
   }
 
-  /* ============================================================
-     ACTIVE STATE SYNC
-     ============================================================ */
   _syncActiveState(hashPath) {
-    // Sidebar
     const sidebarLinks = document.querySelectorAll(
       '#sidebar-container [data-route], #sidebarRoot [data-route], #sidebarWrapper [data-route], .sidebar-wrapper [data-route]'
     );
@@ -570,7 +491,6 @@ class Router {
       }
     });
 
-    // Bottom Nav
     const bottomNavLinks = document.querySelectorAll(
       '#bottom-nav-container [data-route], #bottomNavRoot [data-route], .bottom-nav [data-route]'
     );
@@ -581,9 +501,6 @@ class Router {
     });
   }
 
-  /* ============================================================
-     LOADING UI
-     ============================================================ */
   _showLoading() {
     this.container.innerHTML = `
       <div class="d-flex justify-content-center align-items-center" style="min-height:50vh;">
@@ -597,12 +514,8 @@ class Router {
     `;
   }
 
-  /* ============================================================
-     ERROR UI — v27.2.2 dengan Retry Info
-     ============================================================ */
   _renderNotFound(hashPath) {
     const safeHash = this._escapeHtml(hashPath);
-
     this.container.innerHTML = `
       <div class="d-flex justify-content-center align-items-center p-4" style="min-height:60vh;">
         <div class="text-center" style="max-width:520px;">
@@ -662,7 +575,6 @@ class Router {
         } else if (action === 'home') {
           this.navigate(this.options.defaultRoute);
         } else if (action === 'clearcache') {
-          // Clear fragment cache & failed registry
           this.fragmentCache.clear();
           this.failedRoutes.clear();
           if (window.__pkdFailedModules) window.__pkdFailedModules.clear();
@@ -676,16 +588,13 @@ class Router {
     }));
   }
 
-  /* ============================================================
-     SCROLL BEHAVIOR
-     ============================================================ */
   _applyScrollBehavior() {
     const mode = this.options.scrollBehavior;
     if (mode === 'none') return;
-
     try {
       window.scrollTo({
-        top: 0, left: 0,
+        top: 0,
+        left: 0,
         behavior: mode === 'smooth' ? 'smooth' : 'auto',
       });
     } catch (e) {
@@ -693,20 +602,18 @@ class Router {
     }
   }
 
-  /* ============================================================
-     PREFETCH ROUTES
-     ============================================================ */
   _preloadRoutes() {
+    if (!this.options.prefetchEnabled) return;
     const entries = Object.entries(this.routes);
-    entries.forEach(([routeKey, r]) => {
+    entries.forEach(([, r]) => {
       if (!r || !r.html) return;
       if (this.fragmentCache.has(r.html)) return;
       if (this.failedRoutes.has(r.html)) return;
 
-      fetch(r.html, { cache: 'force-cache' })
+      fetch(r.html, { cache: 'no-store' })
         .then(res => res.ok ? res.text() : null)
         .then(html => {
-          if (html && html.trim()) {
+          if (html && html.trim() && this.options.cacheFragmentInMemory) {
             this.fragmentCache.set(r.html, html);
           }
         })
@@ -714,9 +621,6 @@ class Router {
     });
   }
 
-  /* ============================================================
-     UTILITY
-     ============================================================ */
   _sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
   }
@@ -732,16 +636,10 @@ class Router {
   }
 }
 
-// ============================================================
-//   EXPORTS
-// ============================================================
 export default Router;
 export { Router };
 
-// ============================================================
-//   CONSOLE BANNER
-// ============================================================
 console.log(
-  '%c Router v27.2.2 — Robust Module Load Edition ',
+  '%c Router v27.2.3 — Fresh Fragment & Robust Module Load ',
   'background:#8b5cf6;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;'
 );
