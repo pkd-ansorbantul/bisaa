@@ -1,14 +1,15 @@
 // ============================================================
-// VIEW: laporan-lpj.js — v2.7.0 (FULL FIX — ALL SECTIONS)
+// VIEW: laporan-lpj.js — v2.8.0 (FULL FIX — ALL SECTIONS + TOC)
 // ============================================================
-// CHANGELOG v2.7.0:
-//   ✅ FIX: Smart Matching untuk jawaban Skrining (dataJson vs API)
-//   ✅ FIX: Tampilan Skrining diubah ke Card View (rapi di A4)
-//   ✅ FIX: Cover Page dirombak total (Modern Executive, presisi)
-//   ✅ FIX: Endpoint getTimInstrukturList (sinkron about.html)
-//   ✅ FIX: Render SEMUA instruktur (tidak slice 9)
-//   ✅ NEW: buildProfilOrganisasiPage() + loader
-//   ✅ FIX: SignaturePad cleanup & event delegation
+// CHANGELOG v2.8.0:
+//   ✅ FIX: Foto Instruktur & Peserta & Dokumentasi (Google Drive thumbnail)
+//   ✅ FIX: normalizeFotoUrl() → drive.google.com/thumbnail?id=...&sz=w400
+//   ✅ FIX: getFotoUrl() diperluas + nested fallback (user/profile/peserta)
+//   ✅ FIX: Semua <img> foto diberi referrerpolicy="no-referrer" crossorigin
+//   ✅ NEW: buildTocPage() — Daftar Isi dinamis sesuai bab terpilih
+//   ✅ FIX: buildA4DocumentMarkup() — pageMap presisi + totalPages akurat
+//   ✅ FIX: sectionHeader() — dukung nomor kosong (untuk TOC)
+//   ✅ FIX: Debug log sample instruktur (opsional)
 // ============================================================
 
 import * as Api from '../../js/core/api.js';
@@ -117,32 +118,67 @@ function computeAvgScore(list) {
 }
 
 // ============================================================
-//   FOTO & PROFIL HELPERS
+//   FOTO & PROFIL HELPERS  — FIX GOOGLE DRIVE THUMBNAIL
 // ============================================================
 function normalizeFotoUrl(url) {
   if (!url) return '';
   const s = String(url).trim();
-  if (!s || s === '-' || s === 'null') return '';
+  if (!s || s === '-' || s === 'null' || s === 'undefined' || s === 'false') return '';
+
+  // Google Drive: /file/d/ID/...  → thumbnail endpoint (bisa di-hotlink di <img>)
   const driveFile = s.match(/drive\.google\.com\/file\/d\/([^/?#]+)/);
-  if (driveFile) return `https://drive.google.com/uc?id=${driveFile[1]}`;
-  if (s.includes('drive.google.com/open?id=')) return s.replace('/open?id=', '/uc?id=');
+  if (driveFile) return `https://drive.google.com/thumbnail?id=${driveFile[1]}&sz=w400`;
+
+  // Google Drive: /open?id=ID
+  const driveOpen = s.match(/drive\.google\.com\/open\?id=([^&]+)/);
+  if (driveOpen) return `https://drive.google.com/thumbnail?id=${driveOpen[1]}&sz=w400`;
+
+  // Google Drive: /uc?id=ID atau /uc?export=view&id=ID
+  const driveUc = s.match(/drive\.google\.com\/uc\?[^#]*?id=([^&]+)/);
+  if (driveUc) return `https://drive.google.com/thumbnail?id=${driveUc[1]}&sz=w400`;
+
+  // Google Drive: lh3.googleusercontent.com/d/ID
+  const driveLh3 = s.match(/lh3\.googleusercontent\.com\/d\/([^/?#=]+)/);
+  if (driveLh3) return `https://lh3.googleusercontent.com/d/${driveLh3[1]}=w400`;
+
   return s;
 }
 
 function getFotoUrl(item) {
-  if (!item) return '';
-  const raw = item.foto || item.foto_url || item.foto_profil || item.foto_peserta ||
-              item.pas_foto || item.avatar || item.thumbnail ||
-              item.image_url || item.gambar || item.url || item.file_url ||
-              item.profile_photo || item.photo || '';
-  return normalizeFotoUrl(raw);
+  if (!item || typeof item !== 'object') return '';
+
+  // Daftar properti foto yang mungkin (diperluas)
+  const directProps = [
+    'foto', 'foto_url', 'fotoUrl', 'foto_profil', 'fotoProfil',
+    'foto_peserta', 'fotoPeserta', 'foto_instruktur', 'fotoInstruktur',
+    'foto_kader', 'fotoKader',
+    'pas_foto', 'pasFoto', 'avatar', 'avatar_url', 'avatarUrl',
+    'thumbnail', 'thumb', 'image_url', 'imageUrl', 'img', 'image', 'picture',
+    'gambar', 'url', 'file_url', 'fileUrl', 'profile_photo', 'profilePhoto',
+    'photo', 'photo_url', 'photoUrl'
+  ];
+
+  for (const key of directProps) {
+    if (item[key]) {
+      const v = normalizeFotoUrl(item[key]);
+      if (v) return v;
+    }
+  }
+
+  // Nested fallback (jika objek dibungkus)
+  if (item.user && typeof item.user === 'object') { const v = getFotoUrl(item.user); if (v) return v; }
+  if (item.profile && typeof item.profile === 'object') { const v = getFotoUrl(item.profile); if (v) return v; }
+  if (item.peserta && typeof item.peserta === 'object') { const v = getFotoUrl(item.peserta); if (v) return v; }
+  if (item.instruktur && typeof item.instruktur === 'object') { const v = getFotoUrl(item.instruktur); if (v) return v; }
+
+  return '';
 }
 
 function getNamaLengkap(item) {
   if (!item) return '-';
   return String(
     item.nama_lengkap || item.nama || item.name || item.full_name ||
-    item.peserta_nama || item.nama_peserta || '-'
+    item.peserta_nama || item.nama_peserta || item.username || '-'
   ).trim();
 }
 
@@ -190,7 +226,7 @@ function buildProfileCard(nama, sub, fotoUrl, t, extra = '') {
   const safeNama = escapeHtml(nama);
   const safeSub = escapeHtml(sub);
   const foto = fotoUrl
-    ? `<img src="${escapeHtml(fotoUrl)}" alt="${safeNama}"
+    ? `<img src="${escapeHtml(fotoUrl)}" alt="${safeNama}" referrerpolicy="no-referrer" crossorigin="anonymous"
          style="width:64px;height:64px;border-radius:50%;object-fit:cover;border:3px solid ${t.accentSoft};margin:0 auto 8px;display:block;background:${t.bgTint};"
          onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
        <div style="width:64px;height:64px;border-radius:50%;background:${t.bgTint};border:3px solid ${t.accentSoft};margin:0 auto 8px;display:none;align-items:center;justify-content:center;font-size:20px;font-weight:800;color:${t.primary};">${initials}</div>`
@@ -363,13 +399,15 @@ async function collectAllAdminData(forceRefresh = false) {
     addTask(!ds.sertifikat.length, () => callApi('getUploadedCertificates', {}, 'GET').then(r => ds.sertifikat = normalizeArray(r)));
     addTask(!ds.peserta.length, () => callApi('getAllPeserta', {}, 'GET').then(r => ds.peserta = normalizeArray(r)));
 
+    // Tim instruktur: coba semua endpoint yang mungkin (sinkron about.html)
     addTask(!ds.timInstruktur.length, () => callApi('getTimInstrukturList', {}, 'GET').then(r => { if (r && r.success) ds.timInstruktur = normalizeArray(r); }));
     addTask(!ds.timInstruktur.length, () => callApi('getTimInstruktur', {}, 'GET').then(r => { if (r && r.success) ds.timInstruktur = normalizeArray(r); }));
+    addTask(!ds.timInstruktur.length, () => callApi('getInstrukturList', {}, 'GET').then(r => { if (r && r.success) ds.timInstruktur = normalizeArray(r); }));
 
     addTask(!ds.dokumentasi.length, () => callApi('getDokumentasiList', {}, 'GET').then(r => { if (r && r.success) ds.dokumentasi = normalizeArray(r); }));
     addTask(!ds.dokumentasi.length, () => callApi('getGaleri', {}, 'GET').then(r => { if (r && r.success) ds.dokumentasi = normalizeArray(r); }));
     addTask(!ds.dokumentasi.length, () => callApi('getAllAsset', {}, 'GET').then(r => { if (r && r.success) { const all = normalizeArray(r); ds.asset = all; const docs = all.filter(isDokumentasi); if (docs.length) ds.dokumentasi = docs; } }));
-    
+
     addTask(!ds.skriningQuestions.length, () => getSkriningQuestions().then(q => { ds.skriningQuestions = Array.isArray(q) ? q : (q && Array.isArray(q.data) ? q.data : []); }));
 
     if (tasks.length > 0) await Promise.allSettled(tasks);
@@ -402,6 +440,14 @@ async function collectAllAdminData(forceRefresh = false) {
       const docs = ds.asset.filter(isDokumentasi);
       if (docs.length) ds.dokumentasi = docs;
     }
+
+    // Debug log (opsional) untuk cek struktur tim instruktur
+    try {
+      if (ds.timInstruktur.length) {
+        console.log('[LPJ] Sample instruktur:', ds.timInstruktur[0]);
+        console.log('[LPJ] Foto URLs:', ds.timInstruktur.map(x => getFotoUrl(x)));
+      }
+    } catch (e) { /* silent */ }
 
     populateLokasiFilter();
     updateSummaryCards();
@@ -557,8 +603,9 @@ function tableBlock(headers, rows, t) {
 }
 
 function sectionHeader(num, title, t) {
+  const numHtml = num ? `<div style="width:42px;height:42px;border-radius:12px;background:${t.primary};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;flex-shrink:0;">${escapeHtml(num)}</div>` : '';
   return `<div style="display:flex;align-items:center;gap:14px;margin:0 0 18px;padding-bottom:12px;border-bottom:3px solid ${t.accent};">
-    <div style="width:42px;height:42px;border-radius:12px;background:${t.primary};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;flex-shrink:0;">${escapeHtml(num)}</div>
+    ${numHtml}
     <h2 style="margin:0;font-size:18px;font-weight:800;color:${t.primary};">${escapeHtml(title)}</h2>
   </div>`;
 }
@@ -645,16 +692,69 @@ function buildCoverPage(t, cfg, d, qrDataUrl, forPrint) {
             <div style="font-size:10px;font-weight:700;color:${t.primary};margin-bottom:2px;">Verifikasi Digital</div>
             <div style="font-size:8px;color:${t.textMuted};max-width:120px;line-height:1.3;">Scan QR untuk memvalidasi keaslian dokumen ini.</div>
           </div>
-          ${qrDataUrl 
+          ${qrDataUrl
             ? `<div style="background:#fff;padding:6px;border:2px solid ${t.accentSoft};border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,0.05);">
-                 <img src="${qrDataUrl}" alt="QR Verifikasi" style="width:80px;height:80px;display:block;">
-               </div>` 
+                 <img src="${qrDataUrl}" alt="QR Verifikasi" referrerpolicy="no-referrer" style="width:80px;height:80px;display:block;">
+               </div>`
             : `<div style="width:92px;height:92px;background:${t.bgTint};border:2px dashed ${t.accentSoft};border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:9px;color:${t.textMuted};text-align:center;">QR<br>Verifikasi</div>`}
         </div>
       </div>
     </div>
     <div style="position:absolute;bottom:0;left:0;right:0;height:8px;background:${t.primary};"></div>
   </div>`;
+}
+
+// ============================================================
+//   TABLE OF CONTENTS PAGE (NEW)
+// ============================================================
+function buildTocPage(t, cfg, d, sections, pageMap, forPrint, pageNum, totalPages) {
+  const tocItems = [
+    { key: 'ringkasan', num: 'i', title: 'Ringkasan Eksekutif' },
+    { key: 'peserta', num: '1', title: 'Peserta & Angkatan PKD' },
+    { key: 'kader', num: '2', title: 'Database Kader' },
+    { key: 'skrining', num: '3', title: 'Hasil Skrining' },
+    { key: 'absensi', num: '4', title: 'Sesi & Rekap Absensi' },
+    { key: 'evaluasi', num: '5', title: 'Evaluasi Pre-Test & Post-Test' },
+    { key: 'materi_info', num: '6', title: 'Materi, Informasi & Aset Digital' },
+    { key: 'rtl', num: '7', title: 'Rencana Tindak Lanjut (RTL) & Penugasan' },
+    { key: 'ttd_sertifikat', num: '8', title: 'Tanda Tangan & Sertifikat Digital' },
+    { key: 'tim_instruktur', num: '9', title: 'Susunan Tim Instruktur' },
+    { key: 'dokumentasi', num: '10', title: 'Foto Dokumentasi Kegiatan' },
+    { key: 'profil_organisasi', num: '11', title: 'Profil Organisasi & Tentang Kami' },
+    { key: 'pengesahan', num: '✓', title: 'Lembar Pengesahan' }
+  ];
+
+  const rows = tocItems
+    .filter(item => item.key === 'ringkasan' || item.key === 'pengesahan' || sections.has(item.key))
+    .map(item => {
+      const pg = pageMap[item.key] || '—';
+      return `<tr style="border-bottom:1px solid #e2e8f0;">
+        <td style="padding:10px 8px;font-size:11px;font-weight:800;color:${t.accent};width:44px;text-align:center;">${escapeHtml(item.num)}</td>
+        <td style="padding:10px 8px;font-size:11px;color:${t.textMain};font-weight:500;">${escapeHtml(item.title)}</td>
+        <td style="padding:10px 8px;font-size:11px;font-weight:700;color:${t.primary};width:64px;text-align:right;">${escapeHtml(String(pg))}</td>
+      </tr>`;
+    }).join('');
+
+  const inner = `
+    ${sectionHeader('', 'Daftar Isi', t)}
+    <div style="font-size:10px;color:${t.textMuted};margin-bottom:14px;font-style:italic;">
+      Dokumen ini terdiri dari ${totalPages} halaman. Nomor halaman mengacu pada urutan cetak A4.
+    </div>
+    <table style="width:100%;border-collapse:collapse;border-top:2px solid ${t.primary};border-bottom:2px solid ${t.primary};">
+      <thead>
+        <tr style="background:${t.bgTint};">
+          <th style="padding:10px 8px;font-size:10px;text-transform:uppercase;color:${t.primary};text-align:center;letter-spacing:0.05em;">No</th>
+          <th style="padding:10px 8px;font-size:10px;text-transform:uppercase;color:${t.primary};text-align:left;letter-spacing:0.05em;">Bab / Bagian</th>
+          <th style="padding:10px 8px;font-size:10px;text-transform:uppercase;color:${t.primary};text-align:right;letter-spacing:0.05em;">Hal</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div style="margin-top:20px;padding:12px;background:${t.bgTint};border-radius:8px;border-left:3px solid ${t.accent};font-size:10px;color:${t.textMuted};line-height:1.6;">
+      <strong style="color:${t.primary};">Catatan:</strong> Bab yang tidak dicentang pada panel konfigurasi tidak akan muncul di dokumen ini. Untuk menambah/mengurangi bab, atur pada bagian <em>Cakupan Bab Seluruh Menu Admin</em>.
+    </div>`;
+
+  return pageShell(inner, t, pageNum, totalPages, cfg.judul, forPrint);
 }
 
 // ============================================================
@@ -724,7 +824,6 @@ function buildKaderPage(t, cfg, d, forPrint, pageNum, totalPages) {
   return pageShell(inner, t, pageNum, totalPages, cfg.judul, forPrint);
 }
 
-// ⭐ FIX: Skrining pakai Desain Kartu & Smart Matching
 function buildSkriningPage(t, cfg, d, forPrint, pageNum, totalPages) {
   const list = d.skrining || [];
   const questions = getSkriningQuestionList(d);
@@ -737,7 +836,7 @@ function buildSkriningPage(t, cfg, d, forPrint, pageNum, totalPages) {
   if (list.length > 0) {
     detailCards = list.map((s, idx) => {
       const data = parseDataJson(s);
-      
+
       const allKeys = new Set(questions.map(q => q.teks).filter(Boolean));
       Object.keys(data).forEach(k => {
         const trimmed = String(k).trim();
@@ -752,7 +851,7 @@ function buildSkriningPage(t, cfg, d, forPrint, pageNum, totalPages) {
         } else {
           const normalize = (str) => String(str).toLowerCase().replace(/[^a-z0-9]/g, '');
           const normKey = normalize(key);
-          
+
           for (const dk of Object.keys(data)) {
             const normDk = normalize(dk);
             if (normDk === normKey || (normDk.includes(normKey) && normKey.length > 3) || (normKey.includes(normDk) && normDk.length > 3)) {
@@ -770,7 +869,7 @@ function buildSkriningPage(t, cfg, d, forPrint, pageNum, totalPages) {
         }
 
         const displayVal = val.trim() ? escapeHtml(val) : '<span style="color:#cbd5e1;">—</span>';
-        
+
         return `<div style="display:flex;flex-direction:column;padding:8px 0;border-bottom:1px dashed #e2e8f0;break-inside:avoid;">
           <div style="font-size:8.5px;font-weight:700;color:${t.textMuted};text-transform:uppercase;letter-spacing:0.02em;margin-bottom:2px;">${escapeHtml(key)}</div>
           <div style="font-size:10px;color:${t.textMain};line-height:1.4;">${displayVal}</div>
@@ -787,7 +886,7 @@ function buildSkriningPage(t, cfg, d, forPrint, pageNum, totalPages) {
       const tglStr = s.timestamp ? String(s.timestamp).substring(0, 10) : '';
 
       return `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin-bottom:12px;break-inside:avoid;page-break-inside:avoid;box-shadow:0 2px 4px rgba(0,0,0,0.02);">
-        
+
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px;padding-bottom:10px;border-bottom:2px solid ${t.accentSoft};">
           <div style="display:flex;align-items:center;gap:10px;">
             <div style="width:28px;height:28px;border-radius:50%;background:${t.primary};color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;">${idx + 1}</div>
@@ -833,7 +932,7 @@ function buildSkriningPage(t, cfg, d, forPrint, pageNum, totalPages) {
       </div>
     </div>
 
-    ${detailCards 
+    ${detailCards
       ? `<div style="font-size:10px;color:${t.textMuted};margin:0 0 10px;font-weight:700;text-transform:uppercase;">Detail Jawaban Peserta</div>${detailCards}`
       : `<div style="padding:24px;text-align:center;color:#94a3b8;font-style:italic;font-size:11px;border:1px dashed #cbd5e1;border-radius:8px;">Belum ada data skrining yang tersimpan.</div>`}
   `;
@@ -925,7 +1024,7 @@ function buildTimInstrukturPage(t, cfg, d, forPrint, pageNum, totalPages) {
     const initials = getInitials(nama);
 
     const fotoHtml = foto
-      ? `<img src="${escapeHtml(foto)}" alt="${escapeHtml(nama)}" style="width:80px;height:80px;border-radius:50%;object-fit:cover;border:3px solid ${t.accentSoft};display:block;margin:0 auto 10px;background:${t.bgTint};" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div style="width:80px;height:80px;border-radius:50%;background:${t.bgTint};border:3px solid ${t.accentSoft};margin:0 auto 10px;display:none;align-items:center;justify-content:center;font-size:24px;font-weight:800;color:${t.primary};">${initials}</div>`
+      ? `<img src="${escapeHtml(foto)}" alt="${escapeHtml(nama)}" referrerpolicy="no-referrer" crossorigin="anonymous" style="width:80px;height:80px;border-radius:50%;object-fit:cover;border:3px solid ${t.accentSoft};display:block;margin:0 auto 10px;background:${t.bgTint};" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div style="width:80px;height:80px;border-radius:50%;background:${t.bgTint};border:3px solid ${t.accentSoft};margin:0 auto 10px;display:none;align-items:center;justify-content:center;font-size:24px;font-weight:800;color:${t.primary};">${initials}</div>`
       : `<div style="width:80px;height:80px;border-radius:50%;background:${t.bgTint};border:3px solid ${t.accentSoft};margin:0 auto 10px;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;color:${t.primary};">${initials}</div>`;
 
     return `<div style="text-align:center;padding:14px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;break-inside:avoid;">
@@ -973,7 +1072,7 @@ function buildDokumentasiPage(t, cfg, d, forPrint, pageNum, totalPages) {
       const tanggal = doc.tanggal || doc.tgl || doc.created_at || doc.uploaded_at || '';
       return `<div style="break-inside:avoid;background:#fff;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">
         ${url
-          ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(ket)}" style="width:100%;height:110px;object-fit:cover;display:block;background:${t.bgTint};" onerror="this.onerror=null;this.style.display='none';this.parentElement.insertAdjacentHTML('afterbegin','<div style=&quot;height:110px;background:${t.bgTint};display:flex;align-items:center;justify-content:center;color:${t.textMuted};font-size:9px;&quot;>Foto tidak dapat dimuat</div>');">`
+          ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(ket)}" referrerpolicy="no-referrer" crossorigin="anonymous" style="width:100%;height:110px;object-fit:cover;display:block;background:${t.bgTint};" onerror="this.onerror=null;this.style.display='none';this.parentElement.insertAdjacentHTML('afterbegin','<div style=&quot;height:110px;background:${t.bgTint};display:flex;align-items:center;justify-content:center;color:${t.textMuted};font-size:9px;&quot;>Foto tidak dapat dimuat</div>');">`
           : `<div style="height:110px;background:${t.bgTint};display:flex;align-items:center;justify-content:center;color:${t.textMuted};font-size:9px;">Foto Tidak Tersedia</div>`}
         <div style="padding:5px 7px 6px;">
           <div style="font-size:8.5px;font-weight:700;color:${t.primary};line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;">${escapeHtml(ket.substring(0, 80))}</div>
@@ -1023,7 +1122,7 @@ function buildProfilOrganisasiPage(t, cfg, d, forPrint, pageNum, totalPages) {
 
 function buildPengesahanPage(t, cfg, d, shareUrl, qrDataUrl, forPrint, pageNum, totalPages) {
   const s = ctx.state.signatures;
-  const getSigHtml = (base64) => base64 ? `<img src="${base64}" alt="TTD" style="height:60px;object-fit:contain;margin:0 auto 8px;display:block;">` : `<div style="height:60px;"></div>`;
+  const getSigHtml = (base64) => base64 ? `<img src="${base64}" alt="TTD" referrerpolicy="no-referrer" style="height:60px;object-fit:contain;margin:0 auto 8px;display:block;">` : `<div style="height:60px;"></div>`;
 
   const inner = `
     ${sectionHeader('✓', 'Lembar Pengesahan', t)}
@@ -1048,7 +1147,7 @@ function buildPengesahanPage(t, cfg, d, shareUrl, qrDataUrl, forPrint, pageNum, 
       </div>
     </div>
     <div style="text-align:center;margin-top:20px;">
-      ${qrDataUrl ? `<img src="${qrDataUrl}" alt="QR Verifikasi" style="width:130px;height:130px;border:2px solid ${t.accentSoft};border-radius:12px;padding:8px;background:#fff;">` : ''}
+      ${qrDataUrl ? `<img src="${qrDataUrl}" alt="QR Verifikasi" referrerpolicy="no-referrer" style="width:130px;height:130px;border:2px solid ${t.accentSoft};border-radius:12px;padding:8px;background:#fff;">` : ''}
       <div style="font-size:10px;color:${t.textMuted};margin-top:8px;font-weight:600;">Scan untuk validasi keaslian &amp; pengesahan dokumen</div>
       <div style="font-size:9px;color:#94a3b8;margin-top:4px;word-break:break-all;">${escapeHtml(shareUrl)}</div>
     </div>`;
@@ -1056,7 +1155,7 @@ function buildPengesahanPage(t, cfg, d, shareUrl, qrDataUrl, forPrint, pageNum, 
 }
 
 // ============================================================
-//   MAIN MARKUP GENERATOR
+//   MAIN MARKUP GENERATOR — WITH TOC & PAGE MAP
 // ============================================================
 function buildA4DocumentMarkup(forPrint = false) {
   const cfg = getFormConfig();
@@ -1072,26 +1171,39 @@ function buildA4DocumentMarkup(forPrint = false) {
   const avgPost = computeAvgScore(d.posttest);
   const rtlDone = d.rtl.filter(r => ['approved', 'selesai', 'disetujui'].includes(String(r.status || '').toLowerCase())).length;
 
-  const totalPages = 2 + sections.size + 1;
+  // Urutan bab yang dipakai
+  const sectionOrder = ['peserta','kader','skrining','absensi','evaluasi','materi_info','rtl','ttd_sertifikat','tim_instruktur','dokumentasi','profil_organisasi'];
+  const activeSections = sectionOrder.filter(k => sections.has(k));
+
+  // Total halaman: cover(1) + TOC(1) + ringkasan(1) + activeSections + pengesahan(1)
+  const totalPages = 2 + 1 + activeSections.length + 1;
+
+  // Hitung pageMap
+  const pageMap = {};
+  pageMap['ringkasan'] = 3;
+  let p = 3;
+  activeSections.forEach(k => { pageMap[k] = ++p; });
+  const pengesahanPage = p + 1;
+  pageMap['pengesahan'] = pengesahanPage;
+
   const pages = [];
-  pages.push(buildCoverPage(t, cfg, d, qr, forPrint));
-  pages.push(buildRingkasanPage(t, cfg, d, approvedPeserta, layak, avgPre, avgPost, rtlDone, forPrint, 2, totalPages));
+  pages.push(buildCoverPage(t, cfg, d, qr, forPrint));                                   // 1
+  pages.push(buildTocPage(t, cfg, d, sections, pageMap, forPrint, 2, totalPages));       // 2
+  pages.push(buildRingkasanPage(t, cfg, d, approvedPeserta, layak, avgPre, avgPost, rtlDone, forPrint, 3, totalPages)); // 3
 
-  let pageNum = 2;
+  if (sections.has('peserta'))          pages.push(buildPesertaPage(t, cfg, d, forPrint, pageMap['peserta'], totalPages));
+  if (sections.has('kader'))            pages.push(buildKaderPage(t, cfg, d, forPrint, pageMap['kader'], totalPages));
+  if (sections.has('skrining'))         pages.push(buildSkriningPage(t, cfg, d, forPrint, pageMap['skrining'], totalPages));
+  if (sections.has('absensi'))          pages.push(buildAbsensiPage(t, cfg, d, forPrint, pageMap['absensi'], totalPages));
+  if (sections.has('evaluasi'))         pages.push(buildEvaluasiPage(t, cfg, d, forPrint, pageMap['evaluasi'], totalPages));
+  if (sections.has('materi_info'))      pages.push(buildMateriInfoPage(t, cfg, d, forPrint, pageMap['materi_info'], totalPages));
+  if (sections.has('rtl'))              pages.push(buildRtlPage(t, cfg, d, forPrint, pageMap['rtl'], totalPages));
+  if (sections.has('ttd_sertifikat'))   pages.push(buildTtdSertPage(t, cfg, d, forPrint, pageMap['ttd_sertifikat'], totalPages));
+  if (sections.has('tim_instruktur'))   pages.push(buildTimInstrukturPage(t, cfg, d, forPrint, pageMap['tim_instruktur'], totalPages));
+  if (sections.has('dokumentasi'))      pages.push(buildDokumentasiPage(t, cfg, d, forPrint, pageMap['dokumentasi'], totalPages));
+  if (sections.has('profil_organisasi')) pages.push(buildProfilOrganisasiPage(t, cfg, d, forPrint, pageMap['profil_organisasi'], totalPages));
 
-  if (sections.has('peserta'))          pages.push(buildPesertaPage(t, cfg, d, forPrint, ++pageNum, totalPages));
-  if (sections.has('kader'))            pages.push(buildKaderPage(t, cfg, d, forPrint, ++pageNum, totalPages));
-  if (sections.has('skrining'))         pages.push(buildSkriningPage(t, cfg, d, forPrint, ++pageNum, totalPages));
-  if (sections.has('absensi'))          pages.push(buildAbsensiPage(t, cfg, d, forPrint, ++pageNum, totalPages));
-  if (sections.has('evaluasi'))         pages.push(buildEvaluasiPage(t, cfg, d, forPrint, ++pageNum, totalPages));
-  if (sections.has('materi_info'))      pages.push(buildMateriInfoPage(t, cfg, d, forPrint, ++pageNum, totalPages));
-  if (sections.has('rtl'))              pages.push(buildRtlPage(t, cfg, d, forPrint, ++pageNum, totalPages));
-  if (sections.has('ttd_sertifikat'))   pages.push(buildTtdSertPage(t, cfg, d, forPrint, ++pageNum, totalPages));
-  if (sections.has('tim_instruktur'))   pages.push(buildTimInstrukturPage(t, cfg, d, forPrint, ++pageNum, totalPages));
-  if (sections.has('dokumentasi'))      pages.push(buildDokumentasiPage(t, cfg, d, forPrint, ++pageNum, totalPages));
-  if (sections.has('profil_organisasi')) pages.push(buildProfilOrganisasiPage(t, cfg, d, forPrint, ++pageNum, totalPages));
-
-  pages.push(buildPengesahanPage(t, cfg, d, shareUrl, qr, forPrint, pageNum + 1, totalPages));
+  pages.push(buildPengesahanPage(t, cfg, d, shareUrl, qr, forPrint, pengesahanPage, totalPages));
 
   let html = pages.join('');
   if (forPrint) html = html.replace(/page-break-after:always;(?=[^]*$)/, 'page-break-after:auto;');
