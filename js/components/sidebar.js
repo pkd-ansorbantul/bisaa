@@ -1,16 +1,9 @@
 // ============================================================
-// js/components/sidebar.js — v28.0.0 ANGKATAN PKD EDITION
+// js/components/sidebar.js — v28.1.0 LPJ INTEGRATED EDITION
 // ============================================================
-// CHANGELOG v28.0.0 (dari v27.3.0):
-//   ✅ REMOVED: loadLokasiPKDSubmenu() (tidak dipakai lagi)
-//   ✅ REMOVED: Submenu dinamis Lokasi PKD
-//   ✅ KEEP: Menu statis "Angkatan PKD" di sidebar.html
-//   ✅ KEEP: Mobile drawer + swipe-close + backdrop
-//   ✅ KEEP: Submenu accordion + route navigation + logout
-//   ✅ KEEP: Minimize/maximize (desktop)
-//   ✅ KEEP: Theme toggle binding
-//   ✅ FIX: Cleanup listener saat unload
-//   ✅ Zero memory leak
+// CHANGELOG v28.1.0 (dari v28.0.0):
+//   ✅ NEW: Menu "Laporan LPJ" di FALLBACK_SIDEBAR_HTML
+//   ✅ KEEP: Semua fitur v28.0.0 (Angkatan PKD, mobile drawer, dll)
 // ============================================================
 
 import {
@@ -35,7 +28,7 @@ const LOGO_URL              = BASE_PATH + 'LOGOANSOR.webp';
 const MOBILE_BREAKPOINT     = 992;
 
 // ============================================================
-//   FALLBACK HTML
+//   FALLBACK HTML (termasuk Laporan LPJ)
 // ============================================================
 const FALLBACK_SIDEBAR_HTML = `
 <div class="sidebar-wrapper" id="sidebarWrapper" role="navigation" aria-label="Navigasi utama">
@@ -190,6 +183,12 @@ const FALLBACK_SIDEBAR_HTML = `
         <span>RTL &amp; Tugas</span>
       </a>
 
+      <!-- ⭐ NEW: Laporan LPJ -->
+      <a class="nav-link" href="#/admin/laporan-lpj" data-route="#/admin/laporan-lpj" title="Laporan LPJ">
+        <i class="bi bi-file-earmark-richtext" aria-hidden="true"></i>
+        <span>Laporan LPJ</span>
+      </a>
+
       <a class="nav-link" href="#/admin/pengaturan" data-route="#/admin/pengaturan" title="Pengaturan">
         <i class="bi bi-gear" aria-hidden="true"></i>
         <span>Pengaturan</span>
@@ -253,7 +252,6 @@ function updateToggleIcon(isMinimized) {
   const toggleBtn = getEl('toggleSidebarBtn');
   const icon = toggleBtn?.querySelector('i');
   if (!icon) return;
-
   icon.className = 'bi bi-arrow-left-right';
   icon.style.transition = 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)';
   icon.style.transform = isMinimized ? 'rotate(180deg)' : 'rotate(0deg)';
@@ -357,7 +355,6 @@ function attachSwipeGesture(sidebar) {
       swipeStartX = 0;
       return;
     }
-
     sidebar.style.transition = '';
     sidebar.style.transform = '';
 
@@ -429,9 +426,6 @@ function initSidebarBehavior() {
     return;
   }
 
-  // ==========================================================
-  //   RESTORE MINIMIZED STATE (desktop only)
-  // ==========================================================
   const minimizedSaved = safeLocalGet(MINIMIZED_STORAGE_KEY);
   if (minimizedSaved === 'true' && !isMobile()) {
     sidebar.classList.add('minimized');
@@ -440,15 +434,10 @@ function initSidebarBehavior() {
     updateToggleIcon(false);
   }
 
-  // ==========================================================
-  //   TOGGLE MINIMIZE (desktop)
-  // ==========================================================
   on(getEl('toggleSidebarBtn'), 'click', () => {
     if (isMobile()) return;
-
     sidebar.classList.toggle('minimized');
     const isMinimized = sidebar.classList.contains('minimized');
-
     updateToggleIcon(isMinimized);
     safeLocalSet(MINIMIZED_STORAGE_KEY, isMinimized ? 'true' : 'false');
 
@@ -457,9 +446,6 @@ function initSidebarBehavior() {
     }));
   });
 
-  // ==========================================================
-  //   MOBILE DRAWER CONTROLS
-  // ==========================================================
   on(getEl('mobileMenuBtn'), 'click', (e) => {
     e.preventDefault();
     toggleMobileDrawer();
@@ -483,9 +469,6 @@ function initSidebarBehavior() {
   on(window, 'sidebar:mobile-open', () => openMobileDrawer());
   on(window, 'sidebar:mobile-close', () => closeMobileDrawer());
 
-  // ==========================================================
-  //   THEME TOGGLE — hanya set ARIA (theme-toggle.js handle click)
-  // ==========================================================
   const themeBtn = getEl('sidebarThemeToggleBtn');
   if (themeBtn && !themeBtn.dataset.sidebarBound) {
     themeBtn.dataset.sidebarBound = '1';
@@ -494,9 +477,6 @@ function initSidebarBehavior() {
     }
   }
 
-  // ==========================================================
-  //   SUBMENU — Event Delegation
-  // ==========================================================
   const menuArea = sidebar.querySelector('.sidebar-menu-area');
   if (menuArea) {
     on(menuArea, 'click', (e) => {
@@ -515,9 +495,6 @@ function initSidebarBehavior() {
     });
   }
 
-  // ==========================================================
-  //   ROUTE NAVIGATION — Event Delegation
-  // ==========================================================
   on(sidebar, 'click', (e) => {
     const link = e.target.closest('[data-route]');
     if (!link) return;
@@ -535,14 +512,9 @@ function initSidebarBehavior() {
     }
   });
 
-  // ==========================================================
-  //   LOGOUT
-  // ==========================================================
   on(getEl('sidebarLogoutBtn'), 'click', (e) => {
     e.preventDefault();
-
     if (!confirm('Yakin ingin logout dari sistem?')) return;
-
     try {
       apiLogout();
     } catch (err) {
@@ -551,20 +523,13 @@ function initSidebarBehavior() {
     }
   });
 
-  // ==========================================================
-  //   ESC KEY
-  // ==========================================================
   escKeyHandler = (e) => {
     if (e.key !== 'Escape') return;
-
     if (isMobileDrawerOpen) {
       closeMobileDrawer();
       return;
     }
-
-    sidebar.querySelectorAll('.submenu.open').forEach(sm => {
-      sm.classList.remove('open');
-    });
+    sidebar.querySelectorAll('.submenu.open').forEach(sm => sm.classList.remove('open'));
     sidebar.querySelectorAll('.nav-link[data-target]').forEach(p => {
       p.setAttribute('aria-expanded', 'false');
       p.classList.remove('active');
@@ -572,9 +537,6 @@ function initSidebarBehavior() {
   };
   on(document, 'keydown', escKeyHandler);
 
-  // ==========================================================
-  //   MOBILE: Close on click outside
-  // ==========================================================
   outsideClickHandler = (e) => {
     if (!isMobile()) return;
     if (!isMobileDrawerOpen) return;
@@ -590,15 +552,11 @@ function initSidebarBehavior() {
   };
   on(document, 'click', outsideClickHandler);
 
-  // ==========================================================
-  //   RESIZE HANDLER (debounced)
-  // ==========================================================
   const handleResize = debounce(() => {
     if (!isMobile()) {
       if (isMobileDrawerOpen) closeMobileDrawer();
       sidebar.classList.remove('show');
       unlockBodyScroll();
-
       if (safeLocalGet(MINIMIZED_STORAGE_KEY) === 'true') {
         sidebar.classList.add('minimized');
         updateToggleIcon(true);
@@ -610,23 +568,12 @@ function initSidebarBehavior() {
   }, 200);
   on(window, 'resize', handleResize);
 
-  // ==========================================================
-  //   AUTO-CLOSE saat route berubah (mobile)
-  // ==========================================================
   on(window, 'routeChanged', () => {
-    if (isMobile() && isMobileDrawerOpen) {
-      closeMobileDrawer();
-    }
+    if (isMobile() && isMobileDrawerOpen) closeMobileDrawer();
   });
 
-  // ==========================================================
-  //   SWIPE-TO-CLOSE GESTURE (mobile)
-  // ==========================================================
   attachSwipeGesture(sidebar);
 
-  // ==========================================================
-  //   INITIAL ACTIVE STATE
-  // ==========================================================
   const currentHash = window.location.hash || '#/admin/dashboard';
   updateSidebarActive(currentHash);
 
@@ -635,9 +582,6 @@ function initSidebarBehavior() {
     if (path) updateSidebarActive(path);
   });
 
-  // ==========================================================
-  //   NOTIFY COMPONENTS
-  // ==========================================================
   try {
     window.dispatchEvent(new CustomEvent('sidebar:ready'));
   } catch (e) { /* silent */ }
@@ -693,11 +637,9 @@ export function updateSidebarActive(route) {
 
     if (isActive) {
       hasActive = true;
-
       const submenu = link.closest('.submenu');
       if (submenu) {
         submenu.classList.add('open');
-
         const parentTarget = submenu.id.replace('submenu-', '');
         sidebar.querySelectorAll('.nav-link[data-target]').forEach(parent => {
           if (parent.dataset.target === parentTarget) {
@@ -721,20 +663,17 @@ export function updateSidebarActive(route) {
 }
 
 // ============================================================
-//   MANUAL TOGGLE (public API)
+//   MANUAL TOGGLE
 // ============================================================
 export function toggleSidebar() {
   const sidebar = getEl(SIDEBAR_WRAPPER_ID);
   if (!sidebar) return;
-
   if (isMobile()) {
     toggleMobileDrawer();
     return;
   }
-
   sidebar.classList.toggle('minimized');
   const isMinimized = sidebar.classList.contains('minimized');
-
   updateToggleIcon(isMinimized);
   safeLocalSet(MINIMIZED_STORAGE_KEY, isMinimized ? 'true' : 'false');
 }
@@ -743,9 +682,7 @@ export function toggleSidebar() {
 //   UNLOAD CLEANUP
 // ============================================================
 export function unloadSidebar() {
-  if (isMobileDrawerOpen) {
-    closeMobileDrawer();
-  }
+  if (isMobileDrawerOpen) closeMobileDrawer();
 
   listeners.forEach(({ el, ev, handler, options }) => {
     try { el.removeEventListener(ev, handler, options); }
@@ -781,10 +718,7 @@ export default {
   toggleMobileDrawer,
 };
 
-// ============================================================
-//   CONSOLE BANNER
-// ============================================================
 console.log(
-  '%c Sidebar v28.0.0 — Angkatan PKD Edition ',
+  '%c Sidebar v28.1.0 — LPJ Integrated Edition ',
   'background:#16a34a;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;'
 );
