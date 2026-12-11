@@ -9,278 +9,268 @@
 
   <link rel="icon" type="image/webp" href="/bisaa/LOGOANSOR.webp">
   <link rel="apple-touch-icon" href="/bisaa/LOGOANSOR.webp">
-
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
   <style>
     /* ============================================================
-       v28.4.1 — MATERI PELATIHAN (PUBLIK)
-       FIX: Cache key aligned dengan index.html prefetch
+       v31.1.0 — MATERI PELATIHAN (PUBLIK) — FULL FEATURED
+       - CORS fix via GAS proxy (proxyMateriFile)
+       - Arrow keys berfungsi di normal & fullscreen
+       - Slide UI tidak hilang saat PDF load
        ============================================================ */
     * { font-family: 'Inter', system-ui, sans-serif; box-sizing: border-box; }
-    body {
-      background: #f8fafc;
-      color: #0f172a;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      margin: 0;
-      padding: 0;
-    }
+    body { background: #f8fafc; color: #0f172a; min-height: 100vh; display: flex; flex-direction: column; margin: 0; padding: 0; }
 
-    /* ============ HEADER ============ */
-    .header-minimal {
-      background: rgba(255, 255, 255, 0.72) !important;
-      backdrop-filter: blur(20px) saturate(180%);
-      -webkit-backdrop-filter: blur(20px) saturate(180%);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.3);
-      z-index: 1030;
-      box-shadow: 0 4px 30px rgba(0, 0, 0, 0.04);
-      padding-top: 0 !important;
-      padding-bottom: 0 !important;
-    }
+    /* HEADER */
+    .header-minimal { background: rgba(255,255,255,0.72) !important; backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); border-bottom: 1px solid rgba(255,255,255,0.3); z-index: 1030; box-shadow: 0 4px 30px rgba(0,0,0,0.04); padding: 0 !important; }
     .header-minimal .container { padding-top: 0.75rem; padding-bottom: 0.75rem; }
-    .btn-back {
-      background: rgba(37, 99, 235, 0.08);
-      color: #2563eb;
-      border: 1px solid rgba(37, 99, 235, 0.2);
-      transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-    }
-    .btn-back:hover {
-      background: #2563eb;
-      color: white;
-      transform: translateX(-3px);
-      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
-    }
+    .btn-back { background: rgba(37,99,235,0.08); color: #2563eb; border: 1px solid rgba(37,99,235,0.2); transition: all 0.3s cubic-bezier(0.34,1.56,0.64,1); }
+    .btn-back:hover { background: #2563eb; color: white; transform: translateX(-3px); box-shadow: 0 4px 12px rgba(37,99,235,0.25); }
     .brand-logo-mini { height: 40px; width: auto; margin-right: 14px; transition: transform 0.2s; }
     .brand-logo-mini:hover { transform: scale(1.05); }
     .brand-title-mini { font-weight: 700; color: #0a3d62; font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
-    .brand-sub-mini { font-size: 0.8rem; color: #64748b; display: block; margin-top: 0px; letter-spacing: 0.02em; }
+    .brand-sub-mini { font-size: 0.8rem; color: #64748b; display: block; margin-top: 0; letter-spacing: 0.02em; }
     #navbarUserMenu { display: flex; align-items: center; gap: 8px; }
     .user-menu-area .dropdown-toggle { border-radius: 50px; padding: 0.3rem 1rem; font-size: 0.9rem; }
     .user-menu-area .btn-outline-primary { border-radius: 50px; padding: 0.3rem 1.2rem; font-size: 0.9rem; }
 
-    /* ============ SECTION TITLE ============ */
-    .section-title {
-      font-weight: 650;
-      font-size: 1.75rem;
-      color: #0f172a;
-      border-left: 6px solid #2563eb;
-      padding-left: 1.2rem;
-      margin-bottom: 1.5rem;
-      line-height: 1.3;
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
+    /* TITLE */
+    .section-title { font-weight: 650; font-size: 1.75rem; color: #0f172a; border-left: 6px solid #2563eb; padding-left: 1.2rem; margin-bottom: 1.5rem; line-height: 1.3; display: flex; align-items: center; gap: 0.5rem; }
     .section-title i { color: #2563eb; font-size: 0.9em; }
 
-    /* ============ CACHE STATUS INDICATOR ============ */
-    .cache-indicator {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      font-size: 0.7rem;
-      font-weight: 600;
-      padding: 0.25rem 0.6rem;
-      border-radius: 9999px;
-      margin-left: auto;
-      transition: all 0.3s ease;
-      opacity: 0.6;
-    }
-    .cache-indicator.instant {
-      background: rgba(22, 163, 74, 0.1);
-      color: #15803d;
-    }
-    .cache-indicator.loading {
-      background: rgba(37, 99, 235, 0.1);
-      color: #1e40af;
-    }
-    .cache-indicator.updated {
-      background: rgba(22, 163, 74, 0.15);
-      color: #15803d;
-      opacity: 1;
-      animation: pulse-badge 0.5s ease;
-    }
-    @keyframes pulse-badge {
-      0% { transform: scale(1); }
-      50% { transform: scale(1.15); }
-      100% { transform: scale(1); }
-    }
+    /* CACHE INDICATOR */
+    .cache-indicator { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.7rem; font-weight: 600; padding: 0.25rem 0.6rem; border-radius: 9999px; margin-left: auto; transition: all 0.3s; opacity: 0.6; }
+    .cache-indicator.instant { background: rgba(22,163,74,0.1); color: #15803d; }
+    .cache-indicator.loading { background: rgba(37,99,235,0.1); color: #1e40af; }
+    .cache-indicator.updated { background: rgba(22,163,74,0.15); color: #15803d; opacity: 1; animation: pulse-badge 0.5s ease; }
+    @keyframes pulse-badge { 0% { transform: scale(1); } 50% { transform: scale(1.15); } 100% { transform: scale(1); } }
 
-    /* ============ GLASS CARD ============ */
-    .glass-card {
-      background: rgba(255, 255, 255, 0.85);
-      backdrop-filter: blur(12px) saturate(180%);
-      -webkit-backdrop-filter: blur(12px) saturate(180%);
-      border: 1px solid rgba(255, 255, 255, 0.6);
-      border-radius: 24px;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.04);
-      transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
-    }
-    .glass-card:hover {
-      transform: translateY(-4px);
-      box-shadow: 0 20px 50px rgba(37, 99, 235, 0.08);
-      border-color: rgba(37, 99, 235, 0.2);
-    }
+    /* GLASS CARD */
+    .glass-card { background: rgba(255,255,255,0.85); backdrop-filter: blur(12px) saturate(180%); -webkit-backdrop-filter: blur(12px) saturate(180%); border: 1px solid rgba(255,255,255,0.6); border-radius: 24px; box-shadow: 0 8px 32px rgba(0,0,0,0.04); transition: all 0.35s cubic-bezier(0.34,1.56,0.64,1); }
+    .glass-card:hover { transform: translateY(-4px); box-shadow: 0 20px 50px rgba(37,99,235,0.08); border-color: rgba(37,99,235,0.2); }
 
-    /* ============ SKELETON ============ */
-    .skeleton-box {
-      background: linear-gradient(90deg, #e2e8f0 0%, #f1f5f9 50%, #e2e8f0 100%);
-      background-size: 200% 100%;
-      border-radius: 12px;
-      animation: shimmer 1.5s infinite linear;
-      display: inline-block;
-    }
-    @keyframes shimmer {
-      0%   { background-position: 200% 0; }
-      100% { background-position: -200% 0; }
-    }
+    /* SKELETON */
+    .skeleton-box { background: linear-gradient(90deg, #e2e8f0 0%, #f1f5f9 50%, #e2e8f0 100%); background-size: 200% 100%; border-radius: 12px; animation: shimmer 1.5s infinite linear; display: inline-block; }
+    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
     .skeleton-icon { width: 50px; height: 50px; margin-bottom: 15px; border-radius: 12px; }
     .skeleton-title { height: 24px; width: 80%; margin-bottom: 10px; }
     .skeleton-desc { height: 16px; width: 60%; }
 
-    /* ============ MATERI CARD ============ */
-    .materi-card {
-      transition: transform 0.3s ease, box-shadow 0.3s ease;
-      transform-style: preserve-3d;
-    }
-    .materi-card:hover {
-      transform: translateY(-8px) rotateX(2deg) rotateY(2deg) scale(1.02);
-      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
-    }
-    .materi-card .preview-btn {
-      background: linear-gradient(135deg, #2563eb, #1d4ed8);
-      color: white;
-      border: none;
-      transition: all 0.3s ease;
-    }
-    .materi-card .preview-btn:hover {
-      transform: scale(1.08);
-      box-shadow: 0 8px 20px rgba(37, 99, 235, 0.3);
-      color: white;
-    }
+    /* MATERI CARD */
+    .materi-card { transition: transform 0.3s ease, box-shadow 0.3s ease; transform-style: preserve-3d; }
+    .materi-card:hover { transform: translateY(-8px) rotateX(2deg) rotateY(2deg) scale(1.02); box-shadow: 0 20px 40px rgba(0,0,0,0.1); }
+    .materi-card .preview-btn { background: linear-gradient(135deg, #2563eb, #1d4ed8); color: white; border: none; transition: all 0.3s ease; }
+    .materi-card .preview-btn:hover { transform: scale(1.08); box-shadow: 0 8px 20px rgba(37,99,235,0.3); color: white; }
     .materi-card .preview-btn:active { transform: scale(0.96); }
-    .materi-card .preview-btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-      transform: none !important;
-    }
-    .materi-icon {
-      font-size: 2.5rem;
-      transition: transform 0.3s;
-      flex-shrink: 0;
-    }
-    .materi-card:hover .materi-icon {
-      transform: scale(1.15) rotate(-5deg);
-    }
+    .materi-card .preview-btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none !important; }
+    .materi-icon { font-size: 2.5rem; transition: transform 0.3s; flex-shrink: 0; }
+    .materi-card:hover .materi-icon { transform: scale(1.15) rotate(-5deg); }
 
-    /* ============ PREVIEW MODAL ============ */
-    #previewMateriModal .modal-content {
-      background: #0f172a;
-      border-radius: 20px;
-      overflow: hidden;
-    }
-    #previewMateriModal iframe {
-      width: 100%;
-      height: 80vh;
-      border: none;
-      border-radius: 0 0 20px 20px;
-      background: #000;
-    }
+    /* PREVIEW MODAL */
+    #previewMateriModal .modal-content { background: #0f172a; border-radius: 20px; overflow: hidden; }
+    #previewMateriModal .modal-body { position: relative; overflow: hidden; min-height: 70vh; background: #0f172a; border-radius: 0 0 20px 20px; }
 
-    #fullscreenExitBtn {
-      position: fixed;
-      top: 20px;
-      right: 20px;
-      z-index: 99999;
-      background: rgba(0, 0, 0, 0.7);
-      color: white;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 50%;
-      width: 48px;
-      height: 48px;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.5rem;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-      pointer-events: auto;
-    }
-    #fullscreenExitBtn:hover {
-      background: rgba(255, 59, 48, 0.9);
-      transform: scale(1.05);
-    }
+    /* PREVIEW MODE CONTAINERS */
+    .preview-mode-container { display: none; position: absolute; inset: 0; }
+    .preview-mode-container.active { display: flex; }
+    #iframeMode.active { display: block; }
+    #iframeMode iframe { width: 100%; height: 100%; border: none; border-radius: 0 0 20px 20px; background: #000; display: block; }
 
+    /* PDF MODE LAYOUT */
+    #pdfMode { background: #1a1a1a; flex-direction: row; }
+
+    /* THUMBNAILS SIDEBAR */
+    .thumbnails-sidebar { width: 170px; flex-shrink: 0; background: #0a0a0a; border-right: 1px solid rgba(255,255,255,0.05); display: flex; flex-direction: column; transition: width 0.2s ease; overflow: hidden; }
+    .thumbnails-sidebar.collapsed { width: 0; border-right: none; }
+    .thumbnails-header { padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.08); color: #cbd5e1; font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; flex-shrink: 0; }
+    .thumb-close { background: transparent; border: none; color: #94a3b8; cursor: pointer; padding: 4px; border-radius: 4px; }
+    .thumb-close:hover { background: rgba(255,255,255,0.1); color: #fff; }
+    .thumbnails-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .thumbnails-list::-webkit-scrollbar { width: 6px; }
+    .thumbnails-list::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    .thumbnail-item { position: relative; padding: 4px; border-radius: 6px; cursor: pointer; transition: all 0.15s; border: 2px solid transparent; }
+    .thumbnail-item:hover { background: rgba(37,99,235,0.15); }
+    .thumbnail-item.active { border-color: #3b82f6; background: rgba(37,99,235,0.2); }
+    .thumbnail-item canvas { display: block; width: 100%; height: auto; border-radius: 3px; background: #fff; }
+    .thumb-num { position: absolute; top: 6px; left: 6px; background: rgba(0,0,0,0.8); color: #fff; font-size: 0.65rem; font-weight: 700; padding: 2px 6px; border-radius: 4px; pointer-events: none; }
+
+    /* PDF VIEWER AREA */
+    #pdfViewerArea { position: relative; flex: 1; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #1a1a1a; touch-action: pinch-zoom; }
+    #pdfZoomWrapper { position: relative; display: inline-block; transition: transform 0.15s ease-out; will-change: transform; }
+    #pdfPageCanvas { display: block; box-shadow: 0 8px 32px rgba(0,0,0,0.6); background: #fff; }
+
+    /* ANNOTATION CANVAS */
+    .annotation-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; touch-action: none; display: block; }
+    .annotation-canvas.anno-active.mode-pen { cursor: crosshair; }
+    .annotation-canvas.anno-active.mode-eraser { cursor: cell; }
+    #annotationCanvasIframe { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+    /* ZOOM CONTROLS */
+    .zoom-controls { position: absolute; bottom: 12px; right: 12px; z-index: 25; display: flex; flex-direction: column; gap: 4px; background: rgba(15,23,42,0.9); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 4px; }
+    .zoom-btn { width: 36px; height: 36px; border-radius: 6px; background: transparent; border: none; color: #cbd5e1; display: flex; align-items: center; justify-content: center; font-size: 1rem; cursor: pointer; transition: all 0.15s; }
+    .zoom-btn:hover { background: rgba(37,99,235,0.3); color: #fff; }
+    .zoom-btn.zoom-level { font-size: 0.7rem; font-weight: 700; color: #93c5fd; min-width: 36px; padding: 0 4px; }
+
+    /* SLIDE NAV */
+    .slide-nav-btn { position: absolute; top: 50%; transform: translateY(-50%); width: 56px; height: 56px; border-radius: 50%; background: rgba(0,0,0,0.6); color: #fff; border: 1px solid rgba(255,255,255,0.2); display: flex; align-items: center; justify-content: center; font-size: 2rem; cursor: pointer; transition: all 0.2s ease; z-index: 20; opacity: 0; pointer-events: auto; }
+    .slide-nav-btn.visible { opacity: 1; }
+    .slide-nav-btn:hover:not(:disabled) { background: rgba(37,99,235,0.85); transform: translateY(-50%) scale(1.08); }
+    .slide-nav-btn:disabled { opacity: 0.2; cursor: not-allowed; }
+    .slide-nav-btn.left { left: 16px; }
+    .slide-nav-btn.right { right: 16px; }
+    .slide-counter { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); background: rgba(15,23,42,0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.15); border-radius: 999px; padding: 6px 16px; color: #e2e8f0; font-weight: 600; font-size: 0.9rem; cursor: pointer; transition: all 0.2s; z-index: 20; opacity: 0; pointer-events: auto; display: flex; align-items: center; gap: 4px; }
+    .slide-counter.visible { opacity: 1; }
+    .slide-counter:hover { background: rgba(37,99,235,0.85); border-color: rgba(37,99,235,0.5); }
+    .slide-counter input { background: transparent; border: none; color: #fff; width: 48px; text-align: center; font-weight: 700; outline: none; font-size: 0.9rem; appearance: textfield; -moz-appearance: textfield; }
+    .slide-counter input::-webkit-outer-spin-button,
+    .slide-counter input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+    /* TIMER OVERLAY */
+    .timer-overlay { position: absolute; top: 12px; right: 12px; z-index: 25; display: flex; align-items: center; gap: 8px; background: rgba(15,23,42,0.9); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.1); border-radius: 999px; padding: 6px 12px; color: #cbd5e1; font-size: 0.9rem; font-variant-numeric: tabular-nums; transition: all 0.3s; }
+    .timer-overlay.warning { background: rgba(234,179,8,0.92); border-color: rgba(234,179,8,0.5); color: #422006; }
+    .timer-overlay.danger { background: rgba(239,68,68,0.92); border-color: rgba(239,68,68,0.5); color: #fff; animation: timerPulse 1.5s infinite; }
+    @keyframes timerPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.8; } }
+    #timerDisplay { font-weight: 700; letter-spacing: 0.02em; }
+    .timer-btn { width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,0.1); border: none; color: inherit; cursor: pointer; font-size: 0.75rem; display: flex; align-items: center; justify-content: center; transition: all 0.15s; }
+    .timer-btn:hover { background: rgba(255,255,255,0.25); }
+
+    /* NOTES PANEL */
+    .notes-panel { position: absolute; bottom: 0; left: 0; right: 0; z-index: 40; background: rgba(15,23,42,0.98); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 16px 16px 0 0; box-shadow: 0 -8px 32px rgba(0,0,0,0.4); padding: 12px 16px 16px; transform: translateY(100%); transition: transform 0.2s ease; max-height: 45vh; display: flex; flex-direction: column; }
+    .notes-panel.show { transform: translateY(0); }
+    .notes-header { display: flex; align-items: center; justify-content: space-between; color: #cbd5e1; margin-bottom: 8px; font-size: 0.9rem; }
+    .notes-close { background: transparent; border: none; color: #94a3b8; cursor: pointer; padding: 4px; border-radius: 4px; }
+    .notes-close:hover { background: rgba(255,255,255,0.1); color: #fff; }
+    #notesTextarea { flex: 1; min-height: 80px; max-height: 25vh; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 10px 12px; color: #e2e8f0; font-size: 0.9rem; resize: vertical; font-family: inherit; }
+    #notesTextarea:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(37,99,235,0.2); }
+    .notes-save-status { font-size: 0.75rem; color: #94a3b8; margin-top: 6px; text-align: right; min-height: 1em; }
+
+    /* LASER POINTER */
+    .laser-dot { position: absolute; width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle, #ff2d2d 0%, #ff0000 50%, #8b0000 100%); box-shadow: 0 0 12px 4px rgba(255,0,0,0.7), 0 0 24px 8px rgba(255,0,0,0.35); pointer-events: none; z-index: 50; transform: translate(-50%,-50%); opacity: 0; transition: opacity 0.15s; display: none; }
+    .laser-dot.visible { opacity: 1; display: block; }
+
+    /* FULLSCREEN MODE */
+    #previewMateriModal.fullscreen-mode,
+    #previewMateriModal:fullscreen { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; margin: 0 !important; padding: 0 !important; z-index: 99999 !important; background: #000 !important; border: none !important; border-radius: 0 !important; }
+    #previewMateriModal.fullscreen-mode .modal-dialog,
+    #previewMateriModal:fullscreen .modal-dialog { max-width: 100vw !important; width: 100vw !important; height: 100vh !important; min-height: 100vh !important; margin: 0 !important; padding: 0 !important; display: flex !important; align-items: stretch !important; }
+    #previewMateriModal.fullscreen-mode .modal-content,
+    #previewMateriModal:fullscreen .modal-content { width: 100vw !important; height: 100vh !important; max-height: 100vh !important; border-radius: 0 !important; border: none !important; background: #000 !important; display: flex !important; flex-direction: column !important; }
     #previewMateriModal.fullscreen-mode .modal-header,
-    #previewMateriModal.fullscreen-mode .modal-footer {
-      display: none !important;
-    }
-    #previewMateriModal.fullscreen-mode .modal-body {
-      min-height: 100vh !important;
-      background: #000 !important;
-      border-radius: 0 !important;
-      padding: 0 !important;
-      pointer-events: none;
-    }
-    #previewMateriModal.fullscreen-mode .modal-body iframe {
-      pointer-events: auto;
-      border-radius: 0 !important;
-    }
-    #previewMateriModal.fullscreen-mode .modal-content {
-      border-radius: 0 !important;
-      background: transparent !important;
-      box-shadow: none !important;
-      border: none !important;
-    }
+    #previewMateriModal.fullscreen-mode .modal-footer,
+    #previewMateriModal:fullscreen .modal-header,
+    #previewMateriModal:fullscreen .modal-footer { display: none !important; }
+    #previewMateriModal.fullscreen-mode .modal-body,
+    #previewMateriModal:fullscreen .modal-body { width: 100vw !important; height: 100vh !important; min-height: 100vh !important; flex: 1 1 auto !important; padding: 0 !important; border-radius: 0 !important; background: #000 !important; pointer-events: none; }
+    #previewMateriModal.fullscreen-mode .modal-body .preview-mode-container,
+    #previewMateriModal.fullscreen-mode .modal-body .slide-nav-btn,
+    #previewMateriModal.fullscreen-mode .modal-body .slide-counter,
+    #previewMateriModal.fullscreen-mode .modal-body .annotation-toolbar,
+    #previewMateriModal.fullscreen-mode .modal-body #pdfZoomWrapper,
+    #previewMateriModal.fullscreen-mode .modal-body #pdfViewerArea,
+    #previewMateriModal.fullscreen-mode .modal-body #thumbnailsSidebar,
+    #previewMateriModal.fullscreen-mode .modal-body .zoom-controls,
+    #previewMateriModal.fullscreen-mode .modal-body .timer-overlay,
+    #previewMateriModal.fullscreen-mode .modal-body #notesPanel,
+    #previewMateriModal.fullscreen-mode .modal-body .laser-dot,
+    #previewMateriModal:fullscreen .modal-body .preview-mode-container,
+    #previewMateriModal:fullscreen .modal-body .slide-nav-btn,
+    #previewMateriModal:fullscreen .modal-body .slide-counter,
+    #previewMateriModal:fullscreen .modal-body .annotation-toolbar,
+    #previewMateriModal:fullscreen .modal-body #pdfZoomWrapper,
+    #previewMateriModal:fullscreen .modal-body #pdfViewerArea,
+    #previewMateriModal:fullscreen .modal-body #thumbnailsSidebar,
+    #previewMateriModal:fullscreen .modal-body .zoom-controls,
+    #previewMateriModal:fullscreen .modal-body .timer-overlay,
+    #previewMateriModal:fullscreen .modal-body #notesPanel,
+    #previewMateriModal:fullscreen .modal-body .laser-dot { pointer-events: auto !important; }
+    #previewMateriModal.fullscreen-mode .modal-body iframe,
+    #previewMateriModal:fullscreen .modal-body iframe { width: 100vw !important; height: 100vh !important; border-radius: 0 !important; }
+    /* Force slide nav visible in fullscreen (fallback) */
+    #previewMateriModal.fullscreen-mode .slide-nav-btn,
+    #previewMateriModal:fullscreen .slide-nav-btn,
+    #previewMateriModal.fullscreen-mode .slide-counter,
+    #previewMateriModal:fullscreen .slide-counter { opacity: 1 !important; }
 
-    /* ============ ANIMATIONS ============ */
-    .fade-up { animation: fadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(20px); }
-      to   { opacity: 1; transform: translateY(0); }
-    }
+    #fullscreenExitBtn { position: fixed; top: 20px; right: 20px; z-index: 100000; background: rgba(0,0,0,0.7); color: white; border: 1px solid rgba(255,255,255,0.2); border-radius: 50%; width: 48px; height: 48px; display: none; align-items: center; justify-content: center; font-size: 1.5rem; cursor: pointer; transition: all 0.2s; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
+    #fullscreenExitBtn:hover { background: rgba(255,59,48,0.9); transform: scale(1.05); }
 
-    /* ============ EMPTY STATE ============ */
-    .empty-state {
-      text-align: center;
-      padding: 3rem 1.5rem;
-      color: #64748b;
-    }
-    .empty-state i {
-      font-size: 4rem;
-      color: #cbd5e1;
-      display: block;
-      margin-bottom: 1rem;
-    }
-    .empty-state h5 {
-      font-weight: 700;
-      color: #334155;
-      margin-bottom: 0.5rem;
-    }
-    .empty-state p {
-      font-size: 0.9rem;
-      margin: 0;
-    }
+    /* ANNOTATION TOOLBAR */
+    .annotation-toolbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 4px; padding: 6px 10px; background: rgba(15,23,42,0.88); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.1); border-radius: 999px; box-shadow: 0 8px 32px rgba(0,0,0,0.4); pointer-events: auto; animation: annoToolbarIn 0.3s cubic-bezier(0.34,1.56,0.64,1); max-width: calc(100vw - 24px); overflow-x: auto; scrollbar-width: none; }
+    .annotation-toolbar::-webkit-scrollbar { display: none; }
+    @keyframes annoToolbarIn { from { opacity: 0; transform: translateX(-50%) translateY(-20px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+    .anno-btn { width: 36px; height: 36px; border-radius: 50%; border: none; background: transparent; color: #cbd5e1; display: flex; align-items: center; justify-content: center; font-size: 1rem; cursor: pointer; transition: all 0.15s; flex-shrink: 0; }
+    .anno-btn:hover { background: rgba(255,255,255,0.12); color: #fff; }
+    .anno-btn.active { background: #2563eb; color: #fff; box-shadow: 0 0 0 2px rgba(37,99,235,0.4); }
+    .anno-btn.anno-danger:hover, .anno-btn.anno-danger.active { background: #ef4444; color: #fff; }
+    .anno-btn.anno-active-btn { background: #dc2626 !important; color: #fff !important; box-shadow: 0 0 0 2px rgba(220,38,38,0.4) !important; }
+    .anno-color-btn { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; transition: all 0.15s; flex-shrink: 0; }
+    .anno-color-btn:hover { transform: scale(1.2); }
+    .anno-color-btn.active { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,0.3); transform: scale(1.2); }
+    .anno-divider { width: 1px; height: 20px; background: rgba(255,255,255,0.15); flex-shrink: 0; margin: 0 4px; }
+    .anno-btn.pdf-only { display: flex; }
+    .modal-body.iframe-active .anno-btn.pdf-only { display: none; }
 
-    /* ============ FOOTER ============ */
-    .footer-modern {
-      font-size: 0.85rem;
-      color: #64748b;
-      margin-top: auto;
-      text-align: center;
-      padding: 1.5rem 0;
-      border-top: 1px solid #e2e8f0;
-      background: white;
-    }
+    /* REMOTE FLOATING BUTTON */
+    #remoteFloatingBtn { position: fixed; bottom: 24px; right: 24px; z-index: 1020; width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(135deg,#7c3aed,#5b21b6); color: #fff; border: none; box-shadow: 0 8px 24px rgba(124,58,237,0.4); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s; }
+    #remoteFloatingBtn:hover { transform: scale(1.08) rotate(5deg); box-shadow: 0 12px 32px rgba(124,58,237,0.55); }
+    #remoteFloatingBtn.connected { background: linear-gradient(135deg,#10b981,#059669); box-shadow: 0 8px 24px rgba(16,185,129,0.4); }
 
-    /* ============ RESPONSIVE ============ */
+    /* REMOTE MODALS & PANEL */
+    .remote-code-box { background: #1e293b; border: 2px dashed #7c3aed; border-radius: 12px; padding: 8px 16px; font-family: 'Courier New', monospace; font-size: 1.5rem; font-weight: 700; letter-spacing: 0.3em; color: #a78bfa; user-select: all; cursor: copy; }
+    .remote-code-box:hover { border-color: #a78bfa; background: #334155; }
+    #remoteControlPanel { position: fixed; bottom: 0; left: 0; right: 0; z-index: 1050; background: rgba(15,23,42,0.98); backdrop-filter: blur(20px); color: #e2e8f0; border-radius: 24px 24px 0 0; box-shadow: 0 -8px 32px rgba(0,0,0,0.4); padding: 16px 20px 24px; display: none; max-height: 75vh; overflow-y: auto; animation: slideUp 0.3s cubic-bezier(0.34,1.56,0.64,1); }
+    #remoteControlPanel.show { display: block; }
+    @keyframes slideUp { from { transform: translateY(100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    #remoteControlPanel .remote-panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    #remoteControlPanel .remote-panel-status { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; margin-bottom: 12px; color: #94a3b8; }
+    #remoteControlPanel .status-dot { width: 10px; height: 10px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,0.2); transition: all 0.3s; }
+    #remoteControlPanel .status-dot.on { background: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,0.25); animation: pulse-dot 2s infinite; }
+    @keyframes pulse-dot { 0%,100% { box-shadow: 0 0 0 3px rgba(16,185,129,0.25); } 50% { box-shadow: 0 0 0 6px rgba(16,185,129,0.1); } }
+    #remoteControlPanel .remote-state-box { background: rgba(37,99,235,0.15); border-left: 3px solid #2563eb; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.85rem; }
+    #remoteControlPanel .remote-state-box .label { color: #94a3b8; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    #remoteControlPanel .remote-state-box .value { color: #e2e8f0; font-weight: 600; }
+    #remoteControlPanel .remote-controls { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; margin-bottom: 14px; }
+    #remoteControlPanel .remote-controls .btn { padding: 14px 8px; font-size: 1.3rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); color: #e2e8f0; transition: all 0.15s; }
+    #remoteControlPanel .remote-controls .btn:hover:not(:disabled) { background: rgba(124,58,237,0.25); border-color: #7c3aed; transform: translateY(-2px); }
+    #remoteControlPanel .remote-controls .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    #remoteControlPanel .remote-controls .btn-primary { background: linear-gradient(135deg,#7c3aed,#5b21b6); border-color: #7c3aed; }
+    #remoteControlPanel .remote-controls .btn-danger { border-color: rgba(239,68,68,0.4); color: #fca5a5; }
+    #remoteControlPanel .remote-controls .btn-danger:hover:not(:disabled) { background: rgba(239,68,68,0.25); border-color: #ef4444; }
+    #remotePageControls { display: none; margin-bottom: 14px; padding: 12px; background: rgba(37,99,235,0.1); border-left: 3px solid #2563eb; border-radius: 10px; }
+    #remotePageControls.visible { display: block; }
+    #remotePageControls .page-controls-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+    #remotePageControls .page-btn { padding: 12px; font-size: 1rem; border-radius: 10px; border: 1px solid rgba(37,99,235,0.4); background: rgba(37,99,235,0.15); color: #93c5fd; transition: all 0.15s; }
+    #remotePageControls .page-btn:hover:not(:disabled) { background: rgba(37,99,235,0.3); border-color: #3b82f6; }
+    #remotePageControls .page-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    #remotePageControls .page-indicator { color: #e2e8f0; text-align: center; font-size: 0.85rem; display: flex; align-items: center; gap: 4px; justify-content: center; }
+    #remotePageControls .page-indicator input { width: 48px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; color: #fff; text-align: center; padding: 4px; font-weight: 700; appearance: textfield; -moz-appearance: textfield; }
+    #remotePageControls .page-indicator input::-webkit-outer-spin-button,
+    #remotePageControls .page-indicator input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    #remoteControlPanel .remote-materi-list { display: flex; flex-direction: column; gap: 6px; max-height: 30vh; overflow-y: auto; }
+    #remoteControlPanel .remote-materi-item { padding: 10px 12px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; font-size: 0.85rem; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; gap: 8px; }
+    #remoteControlPanel .remote-materi-item:hover { background: rgba(124,58,237,0.2); border-color: #7c3aed; }
+    #remoteControlPanel .remote-materi-item.active { background: rgba(124,58,237,0.3); border-color: #a78bfa; box-shadow: 0 0 0 2px rgba(124,58,237,0.3); }
+    #remoteControlPanel .remote-materi-item .idx { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; background: rgba(124,58,237,0.4); border-radius: 6px; font-weight: 700; font-size: 0.75rem; flex-shrink: 0; }
+    #remotePairModal .modal-content { border-radius: 20px; border: none; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
+    #remotePairModal .remote-code-input { width: 100%; text-align: center; font-size: 2rem; font-weight: 700; letter-spacing: 0.4em; text-transform: uppercase; border: 2px solid #cbd5e1; border-radius: 12px; padding: 12px; font-family: 'Courier New', monospace; }
+    #remotePairModal .remote-code-input:focus { border-color: #7c3aed; box-shadow: 0 0 0 4px rgba(124,58,237,0.15); outline: none; }
+
+    /* MISC */
+    .fade-up { animation: fadeUp 0.6s cubic-bezier(0.16,1,0.3,1) both; }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+    .empty-state { text-align: center; padding: 3rem 1.5rem; color: #64748b; }
+    .empty-state i { font-size: 4rem; color: #cbd5e1; display: block; margin-bottom: 1rem; }
+    .empty-state h5 { font-weight: 700; color: #334155; margin-bottom: 0.5rem; }
+    .empty-state p { font-size: 0.9rem; margin: 0; }
+    .footer-modern { font-size: 0.85rem; color: #64748b; margin-top: auto; text-align: center; padding: 1.5rem 0; border-top: 1px solid #e2e8f0; background: white; }
+
+    /* RESPONSIVE */
     @media (max-width: 576px) {
       .glass-card { border-radius: 16px; padding: 1rem !important; }
       .header-minimal .container { padding: 0 0.5rem; }
@@ -289,14 +279,28 @@
       .user-menu-area .dropdown-toggle { font-size: 0.75rem; padding: 0.2rem 0.8rem; }
       .section-title { font-size: 1.35rem; padding-left: 0.8rem; }
       .materi-card .preview-btn { font-size: 0.8rem; padding: 0.3rem 0.8rem; }
-      #previewMateriModal iframe { height: 60vh; }
       .cache-indicator { font-size: 0.65rem; }
+      #remoteFloatingBtn { width: 48px; height: 48px; font-size: 1.2rem; bottom: 16px; right: 16px; }
+      #remoteControlPanel { padding: 12px 16px 20px; }
+      #remoteControlPanel .remote-controls .btn { padding: 12px 6px; font-size: 1.1rem; }
+      .annotation-toolbar { top: 8px; padding: 4px 8px; gap: 2px; max-width: calc(100vw - 16px); }
+      .anno-btn { width: 32px; height: 32px; font-size: 0.85rem; }
+      .anno-color-btn { width: 22px; height: 22px; }
+      .anno-divider { margin: 0 2px; }
+      .slide-nav-btn { width: 44px; height: 44px; font-size: 1.5rem; }
+      .slide-counter { padding: 4px 12px; font-size: 0.8rem; bottom: 8px; }
+      .thumbnails-sidebar { width: 130px; }
+      .zoom-btn { width: 32px; height: 32px; }
+      .timer-overlay { font-size: 0.8rem; padding: 4px 10px; top: 8px; right: 8px; }
     }
 
-    /* ============ PRINT ============ */
+    /* PRINT */
     @media print {
-      .header-minimal, .footer-modern, #previewMateriModal,
-      #fullscreenExitBtn, .btn, .preview-btn, .cache-indicator { display: none !important; }
+      .header-minimal, .footer-modern, #previewMateriModal, #fullscreenExitBtn,
+      .btn, .preview-btn, .cache-indicator, #remoteFloatingBtn,
+      #remoteControlPanel, .annotation-toolbar, .annotation-canvas,
+      .slide-nav-btn, .slide-counter, .zoom-controls, .timer-overlay,
+      .notes-panel, .laser-dot, #thumbnailsSidebar { display: none !important; }
       body { background: #fff; }
       .glass-card { box-shadow: none; border: 1px solid #ccc; }
     }
@@ -304,7 +308,7 @@
 </head>
 <body>
 
-  <!-- ================= HEADER ================= -->
+  <!-- HEADER -->
   <header class="header-minimal sticky-top shadow-sm">
     <div class="container d-flex justify-content-between align-items-center py-3">
       <div class="d-flex align-items-center gap-2">
@@ -323,35 +327,31 @@
     </div>
   </header>
 
-  <!-- ================= KONTEN UTAMA ================= -->
+  <!-- MAIN CONTENT -->
   <div id="contentArea" class="container" style="padding: 2rem 0; max-width: 1200px; flex: 1;">
-
     <div class="d-flex align-items-center flex-wrap gap-2 mb-4 fade-up">
       <h2 class="section-title mb-0" style="border-left:none; padding-left:0;">
-        <i class="bi bi-journal-bookmark-fill" aria-hidden="true"></i>
-        Materi Pelatihan
+        <i class="bi bi-journal-bookmark-fill" aria-hidden="true"></i> Materi Pelatihan
       </h2>
       <span id="cacheIndicator" class="cache-indicator loading" aria-live="polite">
-        <span class="spinner-border spinner-border-sm" style="width:10px;height:10px;border-width:1.5px;" role="status" aria-hidden="true"></span>
+        <span class="spinner-border spinner-border-sm" style="width:10px;height:10px;border-width:1.5px;" role="status"></span>
         <span id="cacheIndicatorText">Memuat…</span>
       </span>
     </div>
 
-    <div class="alert alert-info d-flex align-items-center gap-2 mb-4 rounded-3 shadow-sm fade-up"
-         style="border-left:4px solid #2563eb;" role="note">
+    <div class="alert alert-info d-flex align-items-center gap-2 mb-4 rounded-3 shadow-sm fade-up" style="border-left:4px solid #2563eb;" role="note">
       <i class="bi bi-info-circle-fill fs-5 text-primary" aria-hidden="true"></i>
       <div class="flex-grow-1">
-        <strong>Materi Pelatihan</strong> — Klik <strong>"Tayangkan"</strong> untuk membuka preview
-        materi (PDF, PPT, DOC, Video) langsung di browser. Klik <strong>"Unduh"</strong> untuk
-        mengunduh file aslinya.
+        <strong>Materi Pelatihan</strong> — PDF dibuka dalam <strong>mode presentasi</strong>.
+        Panah <kbd>←</kbd> <kbd>→</kbd> pindah slide. Klik <strong>"Tayangkan"</strong> untuk memulai.
+        Gunakan <strong>coret-coret</strong> untuk menandai, <strong>remote control</strong> untuk kontrol dari HP.
       </div>
     </div>
 
     <div id="materiContainer" class="row g-4" aria-live="polite" aria-busy="true"></div>
-
   </div>
 
-  <!-- ==================== MODAL PREVIEW ==================== -->
+  <!-- PREVIEW MODAL -->
   <div class="modal fade" id="previewMateriModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered">
       <div class="modal-content border-0 shadow-lg">
@@ -362,34 +362,207 @@
           </h5>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
         </div>
-        <div class="modal-body p-0 d-flex justify-content-center align-items-center"
-             style="min-height: 70vh; background: #0f172a; border-radius: 0 0 20px 20px; position: relative;">
-          <div id="previewMateriSpinner" class="position-absolute top-50 start-50 translate-middle">
-            <div class="spinner-border text-light" role="status">
-              <span class="visually-hidden">Memuat...</span>
+        <div class="modal-body p-0" id="previewModalBody">
+
+          <!-- IFRAME MODE -->
+          <div id="iframeMode" class="preview-mode-container active">
+            <div id="previewMateriSpinner" class="position-absolute top-50 start-50 translate-middle" style="z-index:15;">
+              <div class="spinner-border text-light" role="status"><span class="visually-hidden">Memuat...</span></div>
+            </div>
+            <iframe id="previewMateriIframe" src="" title="Pratinjau materi" allowfullscreen></iframe>
+            <canvas id="annotationCanvasIframe" class="annotation-canvas mode-pen"></canvas>
+          </div>
+
+          <!-- PDF MODE -->
+          <div id="pdfMode" class="preview-mode-container">
+            <!-- Sidebar thumbnails -->
+            <aside id="thumbnailsSidebar" class="thumbnails-sidebar">
+              <div class="thumbnails-header">
+                <span><i class="bi bi-grid-3x3-gap-fill me-1"></i>Slides</span>
+                <button type="button" class="thumb-close" id="thumbnailsCloseBtn" aria-label="Tutup sidebar">
+                  <i class="bi bi-x-lg"></i>
+                </button>
+              </div>
+              <div id="thumbnailsList" class="thumbnails-list"></div>
+            </aside>
+
+            <!-- Viewer area -->
+            <div id="pdfViewerArea">
+              <div id="pdfLoadingSpinner" class="position-absolute top-50 start-50 translate-middle text-center" style="z-index:15; display:none;">
+                <div class="spinner-border text-light" role="status"><span class="visually-hidden">Memuat PDF...</span></div>
+                <div id="pdfLoadingLabel" class="text-white-50 small mt-2 text-center">Memuat PDF…</div>
+              </div>
+              <div id="pdfErrorMsg" class="position-absolute top-50 start-50 translate-middle text-center text-white px-4" style="z-index:15; display:none;">
+                <i class="bi bi-exclamation-triangle-fill text-warning" style="font-size:3rem;"></i>
+                <h5 class="mt-3">Gagal memuat PDF dalam Mode Presentasi</h5>
+                <p class="small text-white-50" id="pdfErrorMessage">—</p>
+                <p class="small text-white-50 mt-2" style="max-width:380px;">
+                  Kemungkinan penyebab: file tidak publik, terlalu besar (&gt;20MB),
+                  atau bukan PDF valid.
+                </p>
+                <div class="d-flex gap-2 justify-content-center flex-wrap mt-3">
+                  <button type="button" class="btn btn-sm btn-outline-light rounded-pill" onclick="location.reload()">
+                    <i class="bi bi-arrow-clockwise me-1"></i>Muat Ulang
+                  </button>
+                  <a id="pdfErrorOpenDriveBtn" href="#" target="_blank" rel="noopener" class="btn btn-sm btn-primary rounded-pill">
+                    <i class="bi bi-box-arrow-up-right me-1"></i>Buka di Google Drive
+                  </a>
+                  <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" id="pdfErrorUseIframeBtn">
+                    <i class="bi bi-box-arrow-in-down me-1"></i>Gunakan Viewer Sederhana
+                  </button>
+                </div>
+              </div>
+
+              <!-- Zoom wrapper -->
+              <div id="pdfZoomWrapper">
+                <canvas id="pdfPageCanvas"></canvas>
+                <canvas id="annotationCanvasPdf" class="annotation-canvas mode-pen"></canvas>
+              </div>
+
+              <!-- Laser -->
+              <div id="laserDot" class="laser-dot"></div>
+
+              <!-- Slide nav -->
+              <button type="button" class="slide-nav-btn left" id="slidePrevBtn" aria-label="Slide sebelumnya">‹</button>
+              <button type="button" class="slide-nav-btn right" id="slideNextBtn" aria-label="Slide berikutnya">›</button>
+
+              <!-- Slide counter -->
+              <div class="slide-counter" id="slideCounter" title="Klik untuk lompat ke halaman">
+                <input type="number" id="slidePageInput" min="1" value="1" aria-label="Nomor halaman">
+                <span style="opacity:0.7">/</span>
+                <span id="slidePageTotal">1</span>
+              </div>
+
+              <!-- Zoom controls -->
+              <div class="zoom-controls">
+                <button type="button" class="zoom-btn" id="zoomInBtn" title="Perbesar (+)"><i class="bi bi-zoom-in"></i></button>
+                <button type="button" class="zoom-btn zoom-level" id="zoomResetBtn" title="Reset zoom">100%</button>
+                <button type="button" class="zoom-btn" id="zoomOutBtn" title="Perkecil (−)"><i class="bi bi-zoom-out"></i></button>
+              </div>
+
+              <!-- Timer -->
+              <div class="timer-overlay" id="timerOverlay">
+                <i class="bi bi-stopwatch" aria-hidden="true"></i>
+                <span id="timerDisplay">00:00:00</span>
+                <button type="button" class="timer-btn" id="timerToggleBtn" title="Mulai / Jeda"><i class="bi bi-play-fill"></i></button>
+                <button type="button" class="timer-btn" id="timerResetBtn" title="Reset timer"><i class="bi bi-arrow-counterclockwise"></i></button>
+              </div>
+
+              <!-- Notes -->
+              <div id="notesPanel" class="notes-panel">
+                <div class="notes-header">
+                  <strong><i class="bi bi-journal-text me-2"></i>Catatan Presenter</strong>
+                  <button type="button" class="notes-close" id="notesCloseBtn" aria-label="Tutup catatan"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <textarea id="notesTextarea" placeholder="Tulis catatan untuk slide ini..." aria-label="Catatan presenter"></textarea>
+                <div id="notesSaveStatus" class="notes-save-status"></div>
+              </div>
             </div>
           </div>
-          <iframe id="previewMateriIframe" src="" title="Pratinjau materi"
-                  style="width: 100%; height: 80vh; border: none; border-radius: 0 0 20px 20px;"
-                  allowfullscreen></iframe>
+
+          <!-- ANNOTATION TOOLBAR (shared) -->
+          <div class="annotation-toolbar" id="annotationToolbar">
+            <button type="button" class="anno-btn active" data-anno-mode="move" title="Mode Pindah"><i class="bi bi-hand-index-thumb-fill"></i></button>
+            <button type="button" class="anno-btn" data-anno-mode="pen" title="Pena"><i class="bi bi-pencil-fill"></i></button>
+            <button type="button" class="anno-btn" data-anno-mode="eraser" title="Penghapus"><i class="bi bi-eraser-fill"></i></button>
+            <span class="anno-divider"></span>
+            <button type="button" class="anno-color-btn active" data-anno-color="#ef4444" style="background:#ef4444" title="Merah"></button>
+            <button type="button" class="anno-color-btn" data-anno-color="#eab308" style="background:#eab308" title="Kuning"></button>
+            <button type="button" class="anno-color-btn" data-anno-color="#10b981" style="background:#10b981" title="Hijau"></button>
+            <button type="button" class="anno-color-btn" data-anno-color="#3b82f6" style="background:#3b82f6" title="Biru"></button>
+            <span class="anno-divider"></span>
+            <button type="button" class="anno-btn pdf-only" id="laserToggleBtn" title="Laser Pointer (L)"><i class="bi bi-bullseye"></i></button>
+            <button type="button" class="anno-btn pdf-only" id="notesToggleBtn" title="Catatan Presenter (N)"><i class="bi bi-journal-text"></i></button>
+            <button type="button" class="anno-btn pdf-only" id="thumbnailsToggleBtn" title="Sidebar Slide"><i class="bi bi-layout-sidebar-inset"></i></button>
+            <span class="anno-divider"></span>
+            <button type="button" class="anno-btn anno-danger" id="annoClearBtn" title="Hapus semua coretan"><i class="bi bi-trash3-fill"></i></button>
+          </div>
         </div>
-        <div class="modal-footer border-0 bg-dark rounded-bottom-4">
+
+        <div class="modal-footer border-0 bg-dark rounded-bottom-4 flex-wrap gap-2">
+          <button type="button" class="btn btn-outline-light rounded-pill px-3" id="enableRemoteBtn">
+            <i class="bi bi-broadcast"></i> Kontrol Jarak Jauh
+          </button>
           <button type="button" class="btn btn-outline-light rounded-pill px-4" id="fullscreenToggleBtn">
-            <i class="bi bi-fullscreen" aria-hidden="true"></i> Fullscreen
+            <i class="bi bi-fullscreen"></i> Fullscreen
           </button>
           <button type="button" class="btn btn-outline-light rounded-pill px-4" data-bs-dismiss="modal">Tutup</button>
-          <a id="previewMateriDownloadBtn" href="#" target="_blank" rel="noopener"
-             class="btn btn-primary rounded-pill px-4">
-            <i class="bi bi-download me-1" aria-hidden="true"></i>Unduh
+          <a id="previewMateriDownloadBtn" href="#" target="_blank" rel="noopener" class="btn btn-primary rounded-pill px-4">
+            <i class="bi bi-download me-1"></i>Unduh
           </a>
         </div>
       </div>
     </div>
   </div>
 
-  <button id="fullscreenExitBtn" title="Keluar Fullscreen (ESC)" aria-label="Keluar fullscreen" type="button">
-    <i class="bi bi-x-lg" aria-hidden="true"></i>
-  </button>
+  <button id="fullscreenExitBtn" title="Keluar Fullscreen" aria-label="Keluar fullscreen" type="button"><i class="bi bi-x-lg"></i></button>
+
+  <button id="remoteFloatingBtn" title="Kontrol Presentasi" aria-label="Buka remote control"><i class="bi bi-phone-vibrate"></i></button>
+
+  <!-- REMOTE PAIRING MODAL -->
+  <div class="modal fade" id="remotePairModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+      <div class="modal-content">
+        <div class="modal-header bg-primary text-white border-0 rounded-top-4">
+          <h5 class="modal-title"><i class="bi bi-phone-vibrate me-2"></i>Kontrol Presentasi</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body p-4">
+          <p class="small text-muted mb-3">Masukkan <strong>kode 6 karakter</strong> yang tampil di perangkat presentasi.</p>
+          <input type="text" id="remoteCodeInput" class="remote-code-input" maxlength="6" placeholder="XXXXXX" autocomplete="off" autocapitalize="characters">
+          <div id="remotePairError" class="text-danger small mt-2" style="display:none;"></div>
+        </div>
+        <div class="modal-footer border-0">
+          <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Batal</button>
+          <button type="button" class="btn btn-primary rounded-pill px-4" id="remoteConnectBtn"><i class="bi bi-link-45deg me-1"></i>Hubungkan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- REMOTE CONTROL PANEL -->
+  <div id="remoteControlPanel" aria-hidden="true">
+    <div class="remote-panel-header">
+      <strong><i class="bi bi-phone-vibrate me-2"></i>Kontrol Presentasi</strong>
+      <button type="button" class="btn btn-sm btn-outline-light rounded-circle" id="closeRemotePanel" aria-label="Tutup panel"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="remote-panel-status">
+      <span class="status-dot" id="remoteStatusDot"></span>
+      <span id="remoteStatusText">Menghubungkan…</span>
+    </div>
+    <div class="remote-state-box">
+      <div class="label">Materi Aktif</div>
+      <div class="value" id="remoteCurrentMateri">—</div>
+    </div>
+
+    <div id="remoteTimerBox" style="display:none; margin-bottom:10px; padding:8px 12px; background:rgba(37,99,235,0.1); border-left:3px solid #3b82f6; border-radius:8px; color:#93c5fd; font-size:0.85rem; font-variant-numeric:tabular-nums;">
+      <i class="bi bi-stopwatch me-2"></i><span id="remoteTimerDisplay">00:00:00</span>
+    </div>
+
+    <div class="remote-controls">
+      <button type="button" class="btn" id="remoteBtnPrev" title="Materi Sebelumnya"><i class="bi bi-skip-backward-fill"></i></button>
+      <button type="button" class="btn btn-primary" id="remoteBtnFullscreen" title="Fullscreen"><i class="bi bi-arrows-fullscreen"></i></button>
+      <button type="button" class="btn" id="remoteBtnNext" title="Materi Selanjutnya"><i class="bi bi-skip-forward-fill"></i></button>
+      <button type="button" class="btn btn-danger" id="remoteBtnClose" title="Tutup Presentasi"><i class="bi bi-stop-fill"></i></button>
+    </div>
+
+    <div id="remotePageControls">
+      <div class="text-white-50 small mb-2"><i class="bi bi-file-earmark-slides me-1"></i>Navigasi Halaman (PDF)</div>
+      <div class="page-controls-row">
+        <button type="button" class="page-btn" id="remoteBtnPrevPage"><i class="bi bi-chevron-left"></i> Sebelumnya</button>
+        <div class="page-indicator">Hal <input type="number" id="remotePageInput" min="1" value="1"> / <span id="remotePageTotal">1</span></div>
+        <button type="button" class="page-btn" id="remoteBtnNextPage">Berikutnya <i class="bi bi-chevron-right"></i></button>
+      </div>
+    </div>
+
+    <button type="button" class="btn btn-outline-light w-100 rounded-pill mb-2" id="remoteLaserBtn">
+      <i class="bi bi-bullseye me-1"></i> Laser Pointer
+    </button>
+    <button type="button" class="btn btn-outline-light w-100 rounded-pill mb-2" id="remoteBtnView" disabled>
+      <i class="bi bi-eye-fill me-1"></i> Lihat & Coret Presentasi
+    </button>
+    <div class="remote-materi-list" id="remoteMateriList"></div>
+  </div>
 
   <footer class="footer-modern container">
     <div class="d-flex justify-content-center align-items-center gap-2">
@@ -398,45 +571,34 @@
     </div>
   </footer>
 
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
   <script type="module">
     // ============================================================
-    //   materi.html v28.4.1 — INSTANT LOAD + AUTO UPDATE
+    //   materi.html v31.1.0 — FULL FEATURED & PRODUCTION READY
+    //   CORS fix via GAS proxy · Arrow keys work everywhere
     // ============================================================
-    // CHANGELOG v28.4.1 (dari v28.4.0):
-    //   ✅ FIX CRITICAL: cacheKey 'materi_public_v2' → 'materi_list_v1'
-    //      → MATCH dengan index.html v28.5.4 prefetch
-    //      → klik menu Materi dari beranda: instant, tanpa skeleton
-    //   ✅ KEEP: Semua fitur v28.4.0 (preview modal, fullscreen, dll)
-    //   ✅ IMPROVE: Komentar config menandai sumber key yang benar
-    // ============================================================
-
     import {
-      guardPublicAccess,
-      updateNavbarMenu,
-      showToast,
-      escapeHtml,
+      callApi, guardPublicAccess, updateNavbarMenu, showToast, escapeHtml,
     } from '/bisaa/js/core/api.js';
-
     import { createPublicCache } from '/bisaa/js/core/public-cache.js';
 
-    // ============================================================
-    //   CONSTANTS
-    //   ⚠️ CACHE_KEY HARUS identik dengan index.html prefetch:
-    //      PREFETCH_CONFIGS.materi.cacheKey = 'materi_list_v1'
-    // ============================================================
-    const CACHE_KEY = 'materi_list_v1';     // ← FIXED v28.4.1
+    const CACHE_KEY = 'materi_list_v1';
     const API_ACTION = 'getMateriList';
-    const TTL_MS = 5 * 60 * 1000;           // 5 menit
-    const MAX_AGE_MS = 60 * 60 * 1000;      // 1 jam
+    const TTL_MS = 5 * 60 * 1000;
+    const MAX_AGE_MS = 60 * 60 * 1000;
 
-    // ============================================================
-    //   STATE
-    // ============================================================
     let cachedMateriList = [];
     let cacheInstance = null;
     let cacheIndicatorTimer = null;
+    let currentPreviewIndex = -1;
+    let presenterRemoteCode = null;
+    let lastRemoteState = null;
+
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
 
     // ============================================================
     //   UTILITY
@@ -446,18 +608,14 @@
       return id.trim().replace(/[\x00-\x1F\x7F]+/g, '').replace(/[^a-zA-Z0-9_-]+/g, '');
     }
     function isValidDriveId(id) { return cleanDriveId(id).length >= 15; }
-
     function formatDateID(dateInput) {
       if (!dateInput) return '-';
       try {
         const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
         if (isNaN(d.getTime())) return '-';
-        return d.toLocaleDateString('id-ID', {
-          day: '2-digit', month: 'short', year: 'numeric',
-        });
-      } catch (e) { return '-'; }
+        return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+      } catch { return '-'; }
     }
-
     function getFileIconClass(tipe) {
       const t = String(tipe || '').toLowerCase();
       if (t === 'pdf') return 'bi-file-pdf-fill text-danger';
@@ -466,23 +624,23 @@
       if (t === 'jpg' || t === 'jpeg' || t === 'png' || t === 'webp') return 'bi-file-image-fill text-info';
       return 'bi-file-earmark-fill text-secondary';
     }
-
-    // ============================================================
-    //   CACHE INDICATOR
-    // ============================================================
+    function isPdfMateri(m) {
+      if (!m) return false;
+      const tipe = String(m.tipe || '').toLowerCase().trim().replace(/^\./, '');
+      if (tipe === 'pdf' || tipe === 'application/pdf') return true;
+      const judul = String(m.judul || '').toLowerCase().trim();
+      if (judul.endsWith('.pdf')) return true;
+      const mime = String(m.mimeType || m.mime_type || '').toLowerCase().trim();
+      if (mime === 'application/pdf') return true;
+      return false;
+    }
     function setCacheIndicator(state, text) {
       const el = document.getElementById('cacheIndicator');
       const textEl = document.getElementById('cacheIndicatorText');
       if (!el || !textEl) return;
-
-      if (cacheIndicatorTimer) {
-        clearTimeout(cacheIndicatorTimer);
-        cacheIndicatorTimer = null;
-      }
-
+      if (cacheIndicatorTimer) { clearTimeout(cacheIndicatorTimer); cacheIndicatorTimer = null; }
       el.className = 'cache-indicator ' + state;
       textEl.textContent = text || '';
-
       if (state === 'updated') {
         cacheIndicatorTimer = setTimeout(() => {
           el.className = 'cache-indicator instant';
@@ -490,57 +648,842 @@
         }, 2000);
       }
     }
+    function debounce(fn, ms) {
+      let t; return function (...args) { clearTimeout(t); t = setTimeout(() => fn.apply(this, args), ms); };
+    }
+    async function safeCallApi(action, params, method) {
+      if (typeof callApi !== 'function') return null;
+      try { return await callApi(action, params, method); }
+      catch (e) { console.info(`[safeCallApi] ${action} failed:`, e.message); return null; }
+    }
 
     // ============================================================
-    //   RENDER MATERI LIST
+    //   ANNOTATION LAYER
+    // ============================================================
+    function pointToSegmentDistance(px, py, x1, y1, x2, y2) {
+      const dx = x2 - x1, dy = y2 - y1;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+      let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
+
+    class AnnotationLayer {
+      constructor(canvasEl, opts = {}) {
+        this.canvas = canvasEl;
+        this.ctx = canvasEl.getContext('2d');
+        this.strokes = [];
+        this.currentStroke = null;
+        this.isDrawing = false;
+        this.mode = 'move';
+        this.color = '#ef4444';
+        this.width = 3;
+        this.enabled = false;
+        this._strokeSeq = 0;
+        this.onStrokeComplete = opts.onStrokeComplete || null;
+        this.onErase = opts.onErase || null;
+        this.onClear = opts.onClear || null;
+        this._dpr = window.devicePixelRatio || 1;
+        this._bindEvents();
+        this._resize();
+        this._ro = new ResizeObserver(() => this._resize());
+        this._ro.observe(canvasEl.parentElement);
+      }
+      _bindEvents() {
+        const c = this.canvas;
+        c.addEventListener('pointerdown', (e) => this._onDown(e));
+        c.addEventListener('pointermove', (e) => this._onMove(e));
+        c.addEventListener('pointerup', (e) => this._onUp(e));
+        c.addEventListener('pointercancel', (e) => this._onUp(e));
+        c.addEventListener('pointerleave', (e) => { if (this.isDrawing) this._onUp(e); });
+      }
+      _resize() {
+        const parent = this.canvas.parentElement;
+        if (!parent) return;
+        const w = parent.offsetWidth;
+        const h = parent.offsetHeight;
+        if (w === 0 || h === 0) return;
+        const dpr = window.devicePixelRatio || 1;
+        this._dpr = dpr;
+        this.canvas.width = Math.round(w * dpr);
+        this.canvas.height = Math.round(h * dpr);
+        this._redraw();
+      }
+      _getPoint(e) {
+        const rect = this.canvas.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return { x: 0, y: 0 };
+        return { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
+      }
+      _onDown(e) {
+        if (!this.enabled || this.mode === 'move') return;
+        e.preventDefault();
+        try { this.canvas.setPointerCapture(e.pointerId); } catch {}
+        this.isDrawing = true;
+        const p = this._getPoint(e);
+        if (this.mode === 'eraser') { this._eraseAt(p); return; }
+        this.currentStroke = {
+          id: 'stk_' + Date.now() + '_' + (++this._strokeSeq),
+          points: [p], color: this.color, width: this.width,
+        };
+        this._redraw();
+      }
+      _onMove(e) {
+        if (!this.enabled || !this.isDrawing || this.mode === 'move') return;
+        e.preventDefault();
+        const p = this._getPoint(e);
+        if (this.mode === 'eraser') { this._eraseAt(p); return; }
+        if (this.currentStroke) { this.currentStroke.points.push(p); this._redraw(); }
+      }
+      _onUp(e) {
+        if (!this.isDrawing) return;
+        this.isDrawing = false;
+        try { this.canvas.releasePointerCapture(e.pointerId); } catch {}
+        if (this.currentStroke && this.currentStroke.points.length > 0) {
+          this.strokes.push(this.currentStroke);
+          if (this.onStrokeComplete) this.onStrokeComplete(this.currentStroke);
+          this.currentStroke = null;
+        }
+        this._redraw();
+      }
+      _eraseAt(p) {
+        const rect = this.canvas.getBoundingClientRect();
+        const minPx = Math.max(12, this.width * 4);
+        const threshNorm = minPx / Math.max(rect.width, rect.height);
+        const before = this.strokes.length;
+        const removedIds = [];
+        this.strokes = this.strokes.filter(s => {
+          let hit = false;
+          if (s.points.length === 1) hit = Math.hypot(s.points[0].x - p.x, s.points[0].y - p.y) < threshNorm;
+          else for (let i = 1; i < s.points.length; i++) {
+            const a = s.points[i - 1], b = s.points[i];
+            if (pointToSegmentDistance(p.x, p.y, a.x, a.y, b.x, b.y) < threshNorm) { hit = true; break; }
+          }
+          if (hit) removedIds.push(s.id);
+          return !hit;
+        });
+        if (this.strokes.length !== before) {
+          this._redraw();
+          if (this.onErase) this.onErase(removedIds);
+        }
+      }
+      _drawOne(s) {
+        const W = this.canvas.width / this._dpr;
+        const H = this.canvas.height / this._dpr;
+        if (!W || !H) return;
+        this.ctx.strokeStyle = s.color; this.ctx.fillStyle = s.color;
+        this.ctx.lineWidth = s.width; this.ctx.lineCap = 'round'; this.ctx.lineJoin = 'round';
+        if (s.points.length === 1) {
+          const p = s.points[0];
+          this.ctx.beginPath(); this.ctx.arc(p.x * W, p.y * H, s.width / 2, 0, Math.PI * 2); this.ctx.fill();
+          return;
+        }
+        this.ctx.beginPath();
+        this.ctx.moveTo(s.points[0].x * W, s.points[0].y * H);
+        for (let i = 1; i < s.points.length; i++) this.ctx.lineTo(s.points[i].x * W, s.points[i].y * H);
+        this.ctx.stroke();
+      }
+      _redraw() {
+        if (!this.canvas.width || !this.canvas.height) return;
+        this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        this.ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
+        this.strokes.forEach(s => this._drawOne(s));
+        if (this.currentStroke) this._drawOne(this.currentStroke);
+      }
+      addStroke(stroke) {
+        if (!stroke || !stroke.id || this.strokes.some(s => s.id === stroke.id)) return false;
+        this.strokes.push(stroke); this._redraw(); return true;
+      }
+      removeStrokes(ids) {
+        if (!Array.isArray(ids) || ids.length === 0) return;
+        const set = new Set(ids);
+        const before = this.strokes.length;
+        this.strokes = this.strokes.filter(s => !set.has(s.id));
+        if (this.strokes.length !== before) this._redraw();
+      }
+      setStrokes(strokes) { this.strokes = Array.isArray(strokes) ? strokes.slice() : []; this._redraw(); }
+      clear(local = true) {
+        this.strokes = []; this.currentStroke = null; this.isDrawing = false; this._redraw();
+        if (local && this.onClear) this.onClear();
+      }
+      cancelDrawing() { this.isDrawing = false; this.currentStroke = null; this._redraw(); }
+      setMode(mode) {
+        this.mode = mode;
+        this.canvas.classList.toggle('mode-pen', mode === 'pen');
+        this.canvas.classList.toggle('mode-eraser', mode === 'eraser');
+        this.setEnabled(mode !== 'move');
+      }
+      setEnabled(enabled) {
+        this.enabled = enabled;
+        this.canvas.classList.toggle('anno-active', enabled);
+        this.canvas.style.pointerEvents = enabled ? 'auto' : 'none';
+      }
+      destroy() { this._ro?.disconnect(); this.strokes = []; this.currentStroke = null; }
+    }
+
+    let annotationLayer = null;
+
+    // ============================================================
+    //   ANNOTATION PERSISTENCE
+    // ============================================================
+    const AnnoPersistence = {
+      fileId: null, map: new Map(), _saveTimer: null,
+      async load(fileId) {
+        this.fileId = fileId; this.map.clear();
+        try {
+          const raw = localStorage.getItem('pkd_anno_' + fileId);
+          if (raw) {
+            const obj = JSON.parse(raw);
+            for (const k in obj) this.map.set(parseInt(k, 10), obj[k]);
+          }
+        } catch {}
+        const res = await safeCallApi('getMateriAnnotations', { materialId: fileId }, 'GET');
+        if (res && res.success && res.data) {
+          for (const k in res.data) this.map.set(parseInt(k, 10), res.data[k]);
+        }
+      },
+      getForPage(page) { return this.map.get(page) || []; },
+      setForPage(page, strokes) {
+        if (!Array.isArray(strokes) || strokes.length === 0) this.map.delete(page);
+        else this.map.set(page, strokes);
+        this._persist();
+      },
+      _persist() {
+        if (!this.fileId) return;
+        try {
+          const obj = {};
+          this.map.forEach((v, k) => { obj[k] = v; });
+          localStorage.setItem('pkd_anno_' + this.fileId, JSON.stringify(obj));
+        } catch {}
+        clearTimeout(this._saveTimer);
+        this._saveTimer = setTimeout(() => this._saveToBackend(), 1500);
+      },
+      async _saveToBackend() {
+        if (!this.fileId) return;
+        const obj = {};
+        this.map.forEach((v, k) => { obj[k] = v; });
+        await safeCallApi('saveMateriAnnotations', { materialId: this.fileId, annotations: obj }, 'POST');
+      },
+      destroy() { clearTimeout(this._saveTimer); this.map.clear(); this.fileId = null; },
+    };
+
+    // ============================================================
+    //   NOTES MANAGER
+    // ============================================================
+    const NotesManager = {
+      fileId: null, map: new Map(), _saveTimer: null,
+      async load(fileId) {
+        this.fileId = fileId; this.map.clear();
+        try {
+          const raw = localStorage.getItem('pkd_notes_' + fileId);
+          if (raw) {
+            const obj = JSON.parse(raw);
+            for (const k in obj) this.map.set(parseInt(k, 10), obj[k]);
+          }
+        } catch {}
+        const res = await safeCallApi('getMateriNotes', { materialId: fileId }, 'GET');
+        if (res && res.success && res.data) {
+          for (const k in res.data) this.map.set(parseInt(k, 10), res.data[k]);
+        }
+      },
+      getForPage(page) { return this.map.get(page) || ''; },
+      loadForPage(page) {
+        const ta = document.getElementById('notesTextarea');
+        if (!ta) return;
+        ta.value = this.getForPage(page);
+        this._setStatus('saved');
+      },
+      saveCurrent(page) {
+        const ta = document.getElementById('notesTextarea');
+        if (!ta || !this.fileId) return;
+        const text = ta.value.trim();
+        const current = this.getForPage(page);
+        if (current === text) return;
+        if (text) this.map.set(page, text);
+        else this.map.delete(page);
+        try {
+          const obj = {};
+          this.map.forEach((v, k) => { obj[k] = v; });
+          localStorage.setItem('pkd_notes_' + this.fileId, JSON.stringify(obj));
+        } catch {}
+        this._setStatus('saving');
+        clearTimeout(this._saveTimer);
+        this._saveTimer = setTimeout(() => this._saveToBackend(), 800);
+      },
+      async _saveToBackend() {
+        if (!this.fileId) { this._setStatus('local-only'); return; }
+        const obj = {};
+        this.map.forEach((v, k) => { obj[k] = v; });
+        const res = await safeCallApi('saveMateriNotes', { materialId: this.fileId, notes: obj }, 'POST');
+        if (res && res.success) this._setStatus('saved');
+        else this._setStatus('local-only');
+      },
+      _setStatus(s) {
+        const el = document.getElementById('notesSaveStatus');
+        if (!el) return;
+        const labels = {
+          saving: '<i class="bi bi-cloud-arrow-up"></i> Menyimpan…',
+          saved: '<i class="bi bi-check-circle"></i> Tersimpan',
+          'local-only': '<i class="bi bi-hdd"></i> Lokal',
+        };
+        el.innerHTML = labels[s] || '';
+      },
+      destroy() { clearTimeout(this._saveTimer); this.map.clear(); this.fileId = null; },
+    };
+
+    // ============================================================
+    //   ZOOM / PAN
+    // ============================================================
+    const PdfZoom = {
+      zoom: 1, panX: 0, panY: 0,
+      minZoom: 0.5, maxZoom: 4,
+      wrapper: null, container: null, bound: false, _panActive: false,
+
+      init() {
+        this.wrapper = document.getElementById('pdfZoomWrapper');
+        this.container = document.getElementById('pdfViewerArea');
+        this.apply();
+        if (!this.bound) { this.bindEvents(); this.bound = true; }
+      },
+      apply() {
+        if (!this.wrapper) return;
+        this.wrapper.style.transformOrigin = 'center center';
+        this.wrapper.style.transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})`;
+        this.updateButton();
+      },
+      updateButton() {
+        const btn = document.getElementById('zoomResetBtn');
+        if (btn) btn.textContent = Math.round(this.zoom * 100) + '%';
+      },
+      setZoom(newZoom, cx, cy) {
+        const z1 = Math.max(this.minZoom, Math.min(this.maxZoom, newZoom));
+        if (Math.abs(z1 - this.zoom) < 0.001) return;
+        if (typeof cx === 'number' && typeof cy === 'number' && this.container) {
+          const rect = this.container.getBoundingClientRect();
+          const dcx = cx - rect.left - rect.width / 2;
+          const dcy = cy - rect.top - rect.height / 2;
+          const z0 = this.zoom;
+          this.panX = dcx - ((dcx - this.panX) / z0) * z1;
+          this.panY = dcy - ((dcy - this.panY) / z0) * z1;
+        }
+        this.zoom = z1;
+        this.apply();
+      },
+      zoomIn() { this.setZoom(this.zoom * 1.25); },
+      zoomOut() { this.setZoom(this.zoom / 1.25); },
+      reset() { this.zoom = 1; this.panX = 0; this.panY = 0; this.apply(); },
+      bindEvents() {
+        const container = this.container;
+        const wrapper = this.wrapper;
+        if (!container || !wrapper) return;
+
+        container.addEventListener('wheel', (e) => {
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            const factor = e.deltaY < 0 ? 1.15 : 0.87;
+            this.setZoom(this.zoom * factor, e.clientX, e.clientY);
+          }
+        }, { passive: false });
+
+        let initDist = 0, initZoom = 1;
+        container.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 2) {
+            annotationLayer?.cancelDrawing();
+            initDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+            initZoom = this.zoom;
+          }
+        }, { passive: true });
+        container.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 2 && initDist > 0) {
+            e.preventDefault();
+            const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+            const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+            this.setZoom(initZoom * (dist / initDist), mx, my);
+          }
+        }, { passive: false });
+        container.addEventListener('touchend', () => { initDist = 0; });
+
+        let startX, startY, startPanX, startPanY;
+        wrapper.addEventListener('pointerdown', (e) => {
+          if (annotationLayer?.mode !== 'move') return;
+          if (this.zoom <= 1) return;
+          if (e.button !== 0) return;
+          this._panActive = true;
+          startX = e.clientX; startY = e.clientY;
+          startPanX = this.panX; startPanY = this.panY;
+          wrapper.style.cursor = 'grabbing';
+          try { wrapper.setPointerCapture(e.pointerId); } catch {}
+        });
+        wrapper.addEventListener('pointermove', (e) => {
+          if (!this._panActive) return;
+          this.panX = startPanX + (e.clientX - startX);
+          this.panY = startPanY + (e.clientY - startY);
+          this.apply();
+        });
+        const endPan = (e) => {
+          if (!this._panActive) return;
+          this._panActive = false;
+          wrapper.style.cursor = '';
+          try { wrapper.releasePointerCapture(e.pointerId); } catch {}
+        };
+        wrapper.addEventListener('pointerup', endPan);
+        wrapper.addEventListener('pointercancel', endPan);
+
+        document.getElementById('zoomInBtn')?.addEventListener('click', () => this.zoomIn());
+        document.getElementById('zoomOutBtn')?.addEventListener('click', () => this.zoomOut());
+        document.getElementById('zoomResetBtn')?.addEventListener('click', () => this.reset());
+      },
+      destroy() { this.reset(); },
+    };
+
+    // ============================================================
+    //   THUMBNAILS
+    // ============================================================
+    const PdfThumbnails = {
+      visible: true, items: [], queue: [], rendering: false,
+      async render() {
+        const list = document.getElementById('thumbnailsList');
+        if (!list || !PdfViewer.pdfDoc) return;
+        list.innerHTML = ''; this.items = []; this.queue = [];
+        for (let p = 1; p <= PdfViewer.totalPages; p++) {
+          const item = document.createElement('div');
+          item.className = 'thumbnail-item';
+          item.dataset.page = p;
+          item.innerHTML = `<span class="thumb-num">${p}</span><canvas></canvas>`;
+          list.appendChild(item);
+          item.addEventListener('click', () => PdfViewer.goToPage(p));
+          const entry = { page: p, canvas: item.querySelector('canvas'), item };
+          this.items.push(entry); this.queue.push(entry);
+        }
+        this.updateCurrentPage(PdfViewer.currentPage);
+        this._renderQueue();
+      },
+      async _renderQueue() {
+        if (this.rendering) return;
+        this.rendering = true;
+        try {
+          while (this.queue.length > 0) {
+            if (!PdfViewer.pdfDoc) break;
+            const entry = this.queue.shift();
+            if (!entry?.canvas) continue;
+            try {
+              const pdfPage = await PdfViewer.pdfDoc.getPage(entry.page);
+              const vp1 = pdfPage.getViewport({ scale: 1 });
+              const scale = 140 / vp1.width;
+              const vp = pdfPage.getViewport({ scale });
+              const dpr = window.devicePixelRatio || 1;
+              entry.canvas.width = Math.floor(vp.width * dpr);
+              entry.canvas.height = Math.floor(vp.height * dpr);
+              entry.canvas.style.width = vp.width + 'px';
+              entry.canvas.style.height = vp.height + 'px';
+              const ctx = entry.canvas.getContext('2d');
+              ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+            } catch (e) { /* silent per-page */ }
+            await new Promise(r => setTimeout(r, 0));
+          }
+        } finally { this.rendering = false; }
+      },
+      updateCurrentPage(page) {
+        this.items.forEach(({ page: p, item }) => item.classList.toggle('active', p === page));
+        const active = this.items.find(t => t.page === page);
+        if (active?.item) active.item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      },
+      toggle(force) {
+        this.visible = typeof force === 'boolean' ? force : !this.visible;
+        const sb = document.getElementById('thumbnailsSidebar');
+        if (sb) sb.classList.toggle('collapsed', !this.visible);
+        document.getElementById('thumbnailsToggleBtn')?.classList.toggle('anno-active-btn', this.visible);
+        if (PdfViewer.isActive()) setTimeout(() => PdfViewer.rerender(), 250);
+      },
+      destroy() {
+        this.items = []; this.queue = [];
+        const list = document.getElementById('thumbnailsList');
+        if (list) list.innerHTML = '';
+      },
+    };
+
+    // ============================================================
+    //   PRESENTATION TIMER
+    // ============================================================
+    const PresentationTimer = {
+      elapsed: 0, running: false, intervalId: null,
+      warningAt: 15 * 60, dangerAt: 25 * 60,
+      start() {
+        if (this.running) return;
+        this.running = true;
+        this.intervalId = setInterval(() => {
+          this.elapsed++;
+          this.update();
+          if (RemoteSync.role === 'presenter' && this.elapsed % 5 === 0) RemoteSync.broadcastTimer();
+        }, 1000);
+        this.update();
+        if (RemoteSync.role === 'presenter') RemoteSync.broadcastTimer();
+      },
+      pause() {
+        this.running = false;
+        clearInterval(this.intervalId);
+        this.intervalId = null;
+        this.update();
+        if (RemoteSync.role === 'presenter') RemoteSync.broadcastTimer();
+      },
+      toggle() { this.running ? this.pause() : this.start(); },
+      reset() {
+        this.pause();
+        this.elapsed = 0;
+        this.update();
+        if (RemoteSync.role === 'presenter') RemoteSync.broadcastTimer();
+      },
+      format(sec) {
+        const h = Math.floor(sec / 3600);
+        const m = Math.floor((sec % 3600) / 60);
+        const s = sec % 60;
+        return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      },
+      update() {
+        const el = document.getElementById('timerDisplay');
+        if (el) el.textContent = this.format(this.elapsed);
+        const overlay = document.getElementById('timerOverlay');
+        if (overlay) {
+          overlay.classList.remove('warning', 'danger');
+          if (this.elapsed >= this.dangerAt) overlay.classList.add('danger');
+          else if (this.elapsed >= this.warningAt) overlay.classList.add('warning');
+        }
+        const btn = document.getElementById('timerToggleBtn');
+        if (btn) btn.innerHTML = this.running ? '<i class="bi bi-pause-fill"></i>' : '<i class="bi bi-play-fill"></i>';
+        const mirror = document.getElementById('remoteTimerDisplay');
+        if (mirror) mirror.textContent = this.format(this.elapsed);
+        const mirrorBox = document.getElementById('remoteTimerBox');
+        if (mirrorBox && RemoteSync.role === 'remote') mirrorBox.style.display = 'block';
+      },
+      setRemoteState(state) {
+        this.elapsed = state.elapsed || 0;
+        if (state.running && !this.intervalId) {
+          this.running = true;
+          this.intervalId = setInterval(() => { this.elapsed++; this.update(); }, 1000);
+        } else if (!state.running && this.intervalId) {
+          this.running = false;
+          clearInterval(this.intervalId);
+          this.intervalId = null;
+        }
+        this.running = !!state.running;
+        this.update();
+      },
+      destroy() {
+        clearInterval(this.intervalId);
+        this.intervalId = null; this.running = false; this.elapsed = 0;
+      },
+    };
+
+    // ============================================================
+    //   LASER POINTER
+    // ============================================================
+    const LaserPointer = {
+      enabled: false, dot: null, hideTimer: null, bound: false,
+      init() {
+        this.dot = document.getElementById('laserDot');
+        if (!this.bound) { this.bindEvents(); this.bound = true; }
+      },
+      bindEvents() {
+        const area = document.getElementById('pdfViewerArea');
+        if (!area) return;
+        area.addEventListener('pointermove', (e) => {
+          if (!this.enabled) return;
+          const wrapper = document.getElementById('pdfZoomWrapper');
+          if (!wrapper) return;
+          const wr = wrapper.getBoundingClientRect();
+          const x = (e.clientX - wr.left) / wr.width;
+          const y = (e.clientY - wr.top) / wr.height;
+          if (x < 0 || x > 1 || y < 0 || y > 1) { this.hide(); return; }
+          this.render(x, y);
+          if (RemoteSync.role === 'presenter') RemoteSync.broadcastLaser(x, y);
+          else if (RemoteSync.role === 'remote') RemoteSync.sendCommand('laser-move', { x, y });
+        });
+        area.addEventListener('pointerleave', () => {
+          this.hide();
+          if (RemoteSync.role === 'presenter') RemoteSync.broadcastLaserHide();
+          else if (RemoteSync.role === 'remote') RemoteSync.sendCommand('laser-hide');
+        });
+      },
+      toggle() {
+        this.enabled = !this.enabled;
+        document.getElementById('laserToggleBtn')?.classList.toggle('anno-active-btn', this.enabled);
+        const rbtn = document.getElementById('remoteLaserBtn');
+        if (rbtn) {
+          rbtn.classList.toggle('btn-primary', this.enabled);
+          rbtn.classList.toggle('btn-outline-light', !this.enabled);
+        }
+        if (!this.enabled) this.hide();
+      },
+      render(x, y) {
+        if (!this.dot) return;
+        const wrapper = document.getElementById('pdfZoomWrapper');
+        const area = document.getElementById('pdfViewerArea');
+        if (!wrapper || !area) return;
+        const wr = wrapper.getBoundingClientRect();
+        const ar = area.getBoundingClientRect();
+        const px = wr.left + x * wr.width - ar.left;
+        const py = wr.top + y * wr.height - ar.top;
+        this.dot.style.left = px + 'px';
+        this.dot.style.top = py + 'px';
+        this.dot.classList.add('visible');
+        this.dot.style.display = 'block';
+        this.dot.style.opacity = '1';
+        clearTimeout(this.hideTimer);
+        this.hideTimer = setTimeout(() => this.hide(), 2500);
+      },
+      hide() { if (this.dot) this.dot.style.opacity = '0'; },
+      destroy() { clearTimeout(this.hideTimer); this.dot?.classList.remove('visible'); },
+    };
+
+    // ============================================================
+    //   PDF VIEWER — ⭐ CORS FIX via GAS Proxy
+    // ============================================================
+    const PdfViewer = {
+      pdfDoc: null, currentPage: 1, totalPages: 0,
+      fitMode: 'fit-page', loading: false, renderTask: null,
+
+      async load(fileId, judul) {
+        this.destroy();
+        this.loading = true;
+        const cleaned = cleanDriveId(fileId);
+
+        document.getElementById('iframeMode')?.classList.remove('active');
+        document.getElementById('pdfMode')?.classList.add('active');
+        document.getElementById('previewModalBody')?.classList.remove('iframe-active');
+
+        const spinner = document.getElementById('pdfLoadingSpinner');
+        const errEl = document.getElementById('pdfErrorMsg');
+        const label = document.getElementById('pdfLoadingLabel');
+        if (spinner) spinner.style.display = 'block';
+        if (errEl) errEl.style.display = 'none';
+        if (label) label.textContent = 'Mengambil PDF dari server…';
+
+        const errDriveBtn = document.getElementById('pdfErrorOpenDriveBtn');
+        if (errDriveBtn) errDriveBtn.href = `https://drive.google.com/file/d/${cleaned}/view`;
+
+        try {
+          if (!window.pdfjsLib) throw new Error('PDF.js tidak tersedia di browser ini');
+
+          // STEP 1: Fetch base64 via GAS proxy (bypass CORS)
+          console.log('[PdfViewer] Fetching via GAS proxy:', cleaned);
+          const res = await callApi('proxyMateriFile', { fileId: cleaned }, 'GET');
+          if (!res || !res.success) {
+            throw new Error((res && res.error) || 'Gagal mengambil PDF dari server');
+          }
+
+          const data = res.data || res;
+          if (!data.base64) throw new Error('Response server tidak berisi data PDF');
+
+          console.log(`[PdfViewer] ✓ Got ${(data.size / 1024).toFixed(0)} KB base64=${data.base64.length} chars`);
+
+          // STEP 2: Decode base64 → Uint8Array
+          if (label) label.textContent = 'Mendekode PDF…';
+          let bytes;
+          try {
+            const binStr = atob(data.base64);
+            bytes = new Uint8Array(binStr.length);
+            for (let i = 0; i < binStr.length; i++) {
+              bytes[i] = binStr.charCodeAt(i);
+            }
+          } catch (decErr) {
+            throw new Error('Gagal decode base64: ' + decErr.message);
+          }
+
+          // STEP 3: Load via PDF.js (from memory, no network)
+          if (label) label.textContent = 'Memuat PDF ke canvas…';
+          const task = window.pdfjsLib.getDocument({
+            data: bytes,
+            cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+            cMapPacked: true,
+          });
+          this.pdfDoc = await task.promise;
+          this.totalPages = this.pdfDoc.numPages;
+          this.currentPage = 1;
+          console.log(`[PdfViewer] ✅ Loaded — ${this.totalPages} pages`);
+
+          await AnnoPersistence.load(cleaned);
+          await NotesManager.load(cleaned);
+
+          PdfZoom.init();
+          initAnnotationLayerForMode('pdf');
+
+          await this.renderPage(1);
+          if (spinner) spinner.style.display = 'none';
+          this.updateSlideUI();
+
+          // Force nav visible immediately after load
+          document.getElementById('slidePrevBtn')?.classList.add('visible');
+          document.getElementById('slideNextBtn')?.classList.add('visible');
+          document.getElementById('slideCounter')?.classList.add('visible');
+          document.getElementById('slidePageTotal').textContent = this.totalPages;
+          document.getElementById('slidePageInput').value = 1;
+          document.getElementById('slidePageInput').max = this.totalPages;
+
+          PdfThumbnails.render();
+          document.getElementById('thumbnailsToggleBtn')?.classList.toggle('anno-active-btn', PdfThumbnails.visible);
+          PresentationTimer.update();
+          LaserPointer.init();
+          NotesManager.loadForPage(1);
+
+          this.loading = false;
+          return true;
+        } catch (err) {
+          console.error('[PdfViewer] Load error:', err);
+          this.loading = false;
+          if (spinner) spinner.style.display = 'none';
+          if (errEl) errEl.style.display = 'block';
+          const errMsg = document.getElementById('pdfErrorMessage');
+          if (errMsg) errMsg.textContent = err.message || 'Gagal memuat PDF.';
+          return false;
+        }
+      },
+
+      async renderPage(pageNum) {
+        if (!this.pdfDoc || pageNum < 1 || pageNum > this.totalPages) return;
+        this.currentPage = pageNum;
+        this.saveCurrentAnnotations();
+
+        const container = document.getElementById('pdfViewerArea');
+        const canvas = document.getElementById('pdfPageCanvas');
+        if (!container || !canvas) return;
+
+        if (this.renderTask) { try { this.renderTask.cancel(); } catch {} }
+
+        const page = await this.pdfDoc.getPage(pageNum);
+        const vp1 = page.getViewport({ scale: 1 });
+        const cw = container.clientWidth;
+        const ch = container.clientHeight;
+        let scale;
+        if (this.fitMode === 'fit-width') scale = cw / vp1.width;
+        else if (this.fitMode === 'fit-page') scale = Math.min(cw / vp1.width, ch / vp1.height) * 0.98;
+        else scale = 1;
+
+        const vp = page.getViewport({ scale });
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.floor(vp.width * dpr);
+        canvas.height = Math.floor(vp.height * dpr);
+        canvas.style.width = vp.width + 'px';
+        canvas.style.height = vp.height + 'px';
+
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        this.renderTask = page.render({ canvasContext: ctx, viewport: vp });
+        try {
+          await this.renderTask.promise;
+          this.renderTask = null;
+        } catch (e) {
+          if (e.name !== 'RenderingCancelledException') console.warn('[PdfViewer] render:', e);
+          return;
+        }
+
+        const saved = AnnoPersistence.getForPage(pageNum);
+        if (annotationLayer) annotationLayer.setStrokes(saved);
+
+        NotesManager.loadForPage(pageNum);
+        this.updateSlideUI();
+        PdfThumbnails.updateCurrentPage(pageNum);
+      },
+
+      saveCurrentAnnotations() {
+        if (!annotationLayer) return;
+        AnnoPersistence.setForPage(this.currentPage, [...annotationLayer.strokes]);
+      },
+
+      async goToPage(n) {
+        n = parseInt(n, 10);
+        if (isNaN(n) || n < 1 || n > this.totalPages || n === this.currentPage) return;
+        await this.renderPage(n);
+        if (RemoteSync.role === 'presenter') broadcastPresentationState();
+      },
+      async nextPage() { await this.goToPage(this.currentPage + 1); },
+      async prevPage() { await this.goToPage(this.currentPage - 1); },
+
+      updateSlideUI() {
+        const input = document.getElementById('slidePageInput');
+        if (input && document.activeElement !== input) input.value = this.currentPage;
+        const prev = document.getElementById('slidePrevBtn');
+        const next = document.getElementById('slideNextBtn');
+        if (prev) prev.disabled = this.currentPage <= 1;
+        if (next) next.disabled = this.currentPage >= this.totalPages;
+      },
+      rerender() {
+        if (this.pdfDoc && !this.loading) this.renderPage(this.currentPage);
+      },
+      destroy() {
+        if (this.renderTask) { try { this.renderTask.cancel(); } catch {} this.renderTask = null; }
+        if (this.pdfDoc) { try { this.pdfDoc.destroy(); } catch {} this.pdfDoc = null; }
+        this.totalPages = 0; this.currentPage = 1; this.loading = false;
+      },
+      isActive() { return !!this.pdfDoc; },
+    };
+
+    // ============================================================
+    //   ANNOTATION INIT PER MODE
+    // ============================================================
+    function initAnnotationLayerForMode(mode) {
+      if (annotationLayer) { try { annotationLayer.destroy(); } catch {} annotationLayer = null; }
+      const canvasId = mode === 'pdf' ? 'annotationCanvasPdf' : 'annotationCanvasIframe';
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return;
+
+      annotationLayer = new AnnotationLayer(canvas, {
+        onStrokeComplete: (stroke) => {
+          if (RemoteSync.role === 'presenter') RemoteSync.broadcastStroke(stroke);
+          else if (RemoteSync.role === 'remote') RemoteSync.sendCommand('stroke-add', { stroke });
+          if (PdfViewer.isActive()) AnnoPersistence.setForPage(PdfViewer.currentPage, [...annotationLayer.strokes]);
+        },
+        onErase: (ids) => {
+          if (RemoteSync.role === 'presenter') RemoteSync.broadcastErase(ids);
+          else if (RemoteSync.role === 'remote') RemoteSync.sendCommand('strokes-erase', { ids });
+          if (PdfViewer.isActive()) AnnoPersistence.setForPage(PdfViewer.currentPage, [...annotationLayer.strokes]);
+        },
+        onClear: () => {
+          if (RemoteSync.role === 'presenter') RemoteSync.broadcastClear();
+          else if (RemoteSync.role === 'remote') RemoteSync.sendCommand('strokes-clear');
+          if (PdfViewer.isActive()) AnnoPersistence.setForPage(PdfViewer.currentPage, []);
+        },
+      });
+
+      const modeBtn = document.querySelector('#annotationToolbar [data-anno-mode].active');
+      const colorBtn = document.querySelector('#annotationToolbar [data-anno-color].active');
+      annotationLayer.color = colorBtn?.dataset.annoColor || '#ef4444';
+      annotationLayer.setMode(modeBtn?.dataset.annoMode || 'move');
+    }
+
+    // ============================================================
+    //   MATERI LIST
     // ============================================================
     function renderMateriList(container, materi, opts = {}) {
       if (!container) return;
       container.setAttribute('aria-busy', 'false');
-
       if (!materi || materi.length === 0) {
         cachedMateriList = [];
-        container.innerHTML = `
-          <div class="col-12">
-            <div class="empty-state glass-card">
-              <i class="bi bi-inbox" aria-hidden="true"></i>
-              <h5>Belum Ada Materi</h5>
-              <p>Belum ada materi yang diunggah. Silakan cek kembali nanti.</p>
-            </div>
-          </div>
-        `;
-        container.classList.add('fade-up');
+        container.innerHTML = `<div class="col-12"><div class="empty-state glass-card">
+          <i class="bi bi-inbox"></i><h5>Belum Ada Materi</h5>
+          <p>Belum ada materi yang diunggah. Silakan cek kembali nanti.</p>
+        </div></div>`;
         return;
       }
-
-      // Sort by timestamp descending (SEKALI, simpan ke state)
       const sorted = materi.slice().sort((a, b) => {
         const da = new Date(a.timestamp || 0).getTime() || 0;
         const db = new Date(b.timestamp || 0).getTime() || 0;
         return db - da;
       });
-
       cachedMateriList = sorted;
-
-      if (opts.source === 'cache' || opts.source === 'network') {
-        console.log(`[Materi] Render (${opts.source}): ${sorted.length} items`);
-      }
-
-      // Optimization: skip re-render jika urutan ID sama & hanya network update
-      const currentIds = Array.from(container.querySelectorAll('[data-materi-id]'))
-        .map(el => el.dataset.materiId);
+      const currentIds = Array.from(container.querySelectorAll('[data-materi-id]')).map(el => el.dataset.materiId);
       const newIds = sorted.map(m => String(m.id));
-      const isSameOrder = currentIds.length === newIds.length &&
-                          currentIds.every((id, i) => id === newIds[i]);
-      if (isSameOrder && opts.source === 'network') {
-        return;
-      }
+      if (currentIds.length === newIds.length && currentIds.every((id, i) => id === newIds[i]) && opts.source === 'network') return;
 
       let html = '';
       sorted.forEach((m, idx) => {
         const cleanedId = cleanDriveId(m.fileId);
         const validId = isValidDriveId(cleanedId);
         const fileUrl = validId ? `https://drive.google.com/file/d/${cleanedId}/view` : '#';
+        const pdf = isPdfMateri(m);
         const iconClass = getFileIconClass(m.tipe);
         const safeId = escapeHtml(String(m.id || ''));
         const safeJudul = escapeHtml(m.judul || '');
@@ -549,70 +1492,45 @@
         const safeDate = formatDateID(m.timestamp);
 
         html += `
-          <div class="col-md-6 col-lg-4 fade-up" style="animation-delay: ${(idx * 0.03)}s;">
+          <div class="col-md-6 col-lg-4 fade-up" style="animation-delay:${(idx * 0.03)}s;">
             <div class="materi-card glass-card p-4 h-100 d-flex flex-column" data-materi-id="${safeId}">
               <div class="d-flex align-items-center mb-3">
-                <i class="materi-icon ${iconClass} me-3" aria-hidden="true"></i>
+                <i class="materi-icon ${iconClass} me-3"></i>
                 <h5 class="card-title mb-0 fw-semibold">${safeJudul}</h5>
               </div>
               <p class="card-text text-muted small flex-grow-1">${safeDeskripsi}</p>
+              ${pdf ? '<span class="badge bg-success mb-2" style="width:fit-content;"><i class="bi bi-file-earmark-slides me-1"></i>Mode Presentasi</span>' : ''}
               <div class="d-flex justify-content-between align-items-center mt-3">
                 <span class="badge bg-light text-dark">${safeTipe}</span>
                 <div>
-                  <button type="button"
-                          class="preview-btn btn btn-sm rounded-pill px-3 me-1"
-                          data-index="${idx}"
-                          data-materi-id="${safeId}"
-                          ${validId ? '' : 'disabled'}
-                          aria-label="Tayangkan ${safeJudul}">
-                    <i class="bi bi-play-circle me-1" aria-hidden="true"></i>Tayangkan
+                  <button type="button" class="preview-btn btn btn-sm rounded-pill px-3 me-1" data-index="${idx}" data-materi-id="${safeId}" ${validId ? '' : 'disabled'}>
+                    <i class="bi bi-play-circle me-1"></i>Tayangkan
                   </button>
-                  <a href="${fileUrl}" target="_blank" rel="noopener"
-                     class="btn btn-outline-secondary btn-sm rounded-pill px-3"
-                     ${validId ? '' : 'style="pointer-events:none;opacity:0.5;"'}
-                     aria-label="Unduh materi ${safeJudul}">
-                    <i class="bi bi-download" aria-hidden="true"></i>
+                  <a href="${fileUrl}" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm rounded-pill px-3" ${validId ? '' : 'style="pointer-events:none;opacity:0.5;"'}>
+                    <i class="bi bi-download"></i>
                   </a>
                 </div>
               </div>
-              <div class="mt-2 text-end text-muted small">
-                <i class="bi bi-calendar3 me-1" aria-hidden="true"></i>${safeDate}
-              </div>
+              <div class="mt-2 text-end text-muted small"><i class="bi bi-calendar3 me-1"></i>${safeDate}</div>
             </div>
-          </div>
-        `;
+          </div>`;
       });
-
       container.innerHTML = html;
       bindPreviewButtons(container);
+      if (typeof syncRemoteMateriList === 'function') syncRemoteMateriList();
     }
 
-    // ============================================================
-    //   BIND PREVIEW BUTTONS (ID-first lookup)
-    // ============================================================
     function bindPreviewButtons(container) {
       container.querySelectorAll('.preview-btn').forEach(btn => {
         btn.addEventListener('click', function (e) {
           e.preventDefault();
           if (this.disabled) return;
-
           const idx = parseInt(this.dataset.index, 10);
           const materiId = this.dataset.materiId;
-
-          let target = null;
-          if (materiId) {
-            target = cachedMateriList.find(m => String(m.id) === String(materiId));
-          }
-          if (!target && !isNaN(idx)) {
-            target = cachedMateriList[idx];
-          }
-          if (!target) {
-            showToast('Data materi tidak ditemukan.', 'error');
-            return;
-          }
-
-          const realIndex = cachedMateriList.indexOf(target);
-          openPreview(realIndex);
+          let target = materiId ? cachedMateriList.find(m => String(m.id) === String(materiId)) : null;
+          if (!target && !isNaN(idx)) target = cachedMateriList[idx];
+          if (!target) { showToast('Data materi tidak ditemukan.', 'error'); return; }
+          openPreview(cachedMateriList.indexOf(target), { local: true });
         });
       });
     }
@@ -620,39 +1538,61 @@
     // ============================================================
     //   OPEN PREVIEW
     // ============================================================
-    function openPreview(index) {
+    async function openPreview(index, opts = {}) {
       const item = cachedMateriList[index];
-      if (!item || !item.fileId) {
-        showToast('File materi tidak tersedia.', 'error');
-        return;
-      }
-
+      if (!item || !item.fileId) { showToast('File materi tidak tersedia.', 'error'); return; }
       const cleaned = cleanDriveId(item.fileId);
-      if (!isValidDriveId(cleaned)) {
-        showToast('ID file tidak valid.', 'warning');
-        return;
-      }
+      if (!isValidDriveId(cleaned)) { showToast('ID file tidak valid.', 'warning'); return; }
 
+      const materialChanged = currentPreviewIndex !== index;
+      currentPreviewIndex = index;
       const judul = item.judul || 'Materi';
-      const previewUrl = `https://drive.google.com/file/d/${cleaned}/preview`;
-      const downloadUrl = `https://drive.google.com/file/d/${cleaned}/view`;
+      const pdf = isPdfMateri(item);
 
-      console.log(`[Materi] Preview: index=${index} "${judul}"`);
+      document.getElementById('previewMateriJudul').textContent = judul;
+      document.getElementById('previewMateriDownloadBtn').href = `https://drive.google.com/file/d/${cleaned}/view`;
 
-      const judulEl = document.getElementById('previewMateriJudul');
-      const iframe = document.getElementById('previewMateriIframe');
-      const downloadBtn = document.getElementById('previewMateriDownloadBtn');
-      const spinner = document.getElementById('previewMateriSpinner');
-
-      if (judulEl) judulEl.textContent = judul;
-      if (downloadBtn) downloadBtn.href = downloadUrl;
-
-      if (iframe) {
-        iframe.src = '';
-        iframe.style.opacity = '0';
+      if (materialChanged) {
+        PdfZoom.reset();
+        if (annotationLayer) annotationLayer.clear(false);
       }
+
+      const modal = document.getElementById('previewMateriModal');
+      if (modal && !modal.classList.contains('show')) {
+        try { bootstrap.Modal.getOrCreateInstance(modal).show(); } catch (e) { console.warn('[openPreview] modal:', e); }
+      }
+
+      if (pdf) {
+        if (window.pdfjsLib) {
+          await PdfViewer.load(cleaned, judul);
+          // No silent fallback. If fails, error UI with 3 buttons shows.
+        } else {
+          showToast('PDF.js tidak tersedia. Menggunakan viewer sederhana.', 'warning');
+          await loadIframeMode(cleaned);
+        }
+      } else {
+        await loadIframeMode(cleaned);
+      }
+
+      if (opts.local) broadcastPresentationState();
+    }
+
+    async function loadIframeMode(cleaned) {
+      PdfViewer.destroy();
+      PdfThumbnails.destroy();
+      AnnoPersistence.destroy();
+      NotesManager.destroy();
+      document.getElementById('pdfMode')?.classList.remove('active');
+      document.getElementById('iframeMode')?.classList.add('active');
+      document.getElementById('previewModalBody')?.classList.add('iframe-active');
+      initAnnotationLayerForMode('iframe');
+
+      const iframe = document.getElementById('previewMateriIframe');
+      const spinner = document.getElementById('previewMateriSpinner');
+      if (iframe) { iframe.src = ''; iframe.style.opacity = '0'; }
       if (spinner) spinner.style.display = 'flex';
 
+      const previewUrl = `https://drive.google.com/file/d/${cleaned}/preview`;
       setTimeout(() => {
         if (!iframe) return;
         iframe.src = previewUrl;
@@ -668,89 +1608,613 @@
           }
         }, 10000);
       }, 100);
+    }
 
-      const modal = document.getElementById('previewMateriModal');
-      if (modal && !modal.classList.contains('show')) {
-        try {
-          const bsModal = bootstrap.Modal.getOrCreateInstance(modal);
-          bsModal.show();
-        } catch (e) {
-          console.warn('[Materi] Gagal show modal:', e);
-        }
+    // ============================================================
+    //   MODAL EVENTS
+    // ============================================================
+    document.getElementById('previewMateriModal')?.addEventListener('shown.bs.modal', function () {
+      if (PdfViewer.isActive()) {
+        if (!annotationLayer) initAnnotationLayerForMode('pdf');
+        setTimeout(() => PdfViewer.rerender(), 150);
+      } else {
+        if (!annotationLayer) initAnnotationLayerForMode('iframe');
+      }
+      bindAnnotationToolbar();
+    });
+
+    document.getElementById('previewMateriModal')?.addEventListener('hidden.bs.modal', function () {
+      if (PdfViewer.isActive()) {
+        PdfViewer.saveCurrentAnnotations();
+        NotesManager.saveCurrent(PdfViewer.currentPage);
+      }
+      PdfViewer.destroy();
+      PdfThumbnails.destroy();
+      AnnoPersistence.destroy();
+      NotesManager.destroy();
+      PresentationTimer.pause();
+      LaserPointer.hide();
+      PdfZoom.reset();
+
+      const iframe = document.getElementById('previewMateriIframe');
+      if (iframe) { iframe.src = ''; iframe.style.opacity = '0'; }
+
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      this.classList.remove('fullscreen-mode');
+      document.getElementById('fullscreenExitBtn').style.display = 'none';
+      document.getElementById('slidePrevBtn')?.classList.remove('visible');
+      document.getElementById('slideNextBtn')?.classList.remove('visible');
+      document.getElementById('slideCounter')?.classList.remove('visible');
+      document.getElementById('notesPanel')?.classList.remove('show');
+
+      if (annotationLayer) {
+        annotationLayer.clear(false);
+        annotationLayer.setMode('move');
+        document.querySelectorAll('#annotationToolbar [data-anno-mode]').forEach(b => {
+          b.classList.toggle('active', b.dataset.annoMode === 'move');
+        });
+      }
+
+      currentPreviewIndex = -1;
+      broadcastPresentationState();
+    });
+
+    // ============================================================
+    //   ANNOTATION TOOLBAR
+    // ============================================================
+    let toolbarBound = false;
+    function bindAnnotationToolbar() {
+      if (toolbarBound) return;
+      toolbarBound = true;
+      const toolbar = document.getElementById('annotationToolbar');
+      if (!toolbar) return;
+
+      toolbar.querySelectorAll('[data-anno-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.annoMode;
+          toolbar.querySelectorAll('[data-anno-mode]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          annotationLayer?.setMode(mode);
+        });
+      });
+      toolbar.querySelectorAll('[data-anno-color]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const color = btn.dataset.annoColor;
+          toolbar.querySelectorAll('[data-anno-color]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          if (annotationLayer) annotationLayer.color = color;
+        });
+      });
+      document.getElementById('annoClearBtn')?.addEventListener('click', () => annotationLayer?.clear(true));
+      document.getElementById('laserToggleBtn')?.addEventListener('click', () => LaserPointer.toggle());
+      document.getElementById('notesToggleBtn')?.addEventListener('click', () => {
+        const panel = document.getElementById('notesPanel');
+        const isOpen = panel?.classList.toggle('show');
+        document.getElementById('notesToggleBtn')?.classList.toggle('anno-active-btn', isOpen);
+        if (isOpen && PdfViewer.isActive()) NotesManager.loadForPage(PdfViewer.currentPage);
+      });
+      document.getElementById('thumbnailsToggleBtn')?.addEventListener('click', () => PdfThumbnails.toggle());
+      document.getElementById('thumbnailsCloseBtn')?.addEventListener('click', () => PdfThumbnails.toggle(false));
+      document.getElementById('notesCloseBtn')?.addEventListener('click', () => {
+        document.getElementById('notesPanel')?.classList.remove('show');
+        document.getElementById('notesToggleBtn')?.classList.remove('anno-active-btn');
+        if (PdfViewer.isActive()) NotesManager.saveCurrent(PdfViewer.currentPage);
+      });
+
+      const ta = document.getElementById('notesTextarea');
+      if (ta) {
+        ta.addEventListener('input', debounce(() => {
+          if (PdfViewer.isActive()) NotesManager.saveCurrent(PdfViewer.currentPage);
+        }, 400));
+        ta.addEventListener('blur', () => {
+          if (PdfViewer.isActive()) NotesManager.saveCurrent(PdfViewer.currentPage);
+        });
       }
     }
 
     // ============================================================
-    //   MODAL CLEANUP
+    //   SLIDE NAV
     // ============================================================
-    document.getElementById('previewMateriModal')?.addEventListener('hidden.bs.modal', function () {
-      const iframe = document.getElementById('previewMateriIframe');
-      const spinner = document.getElementById('previewMateriSpinner');
-
-      if (iframe) {
-        iframe.src = '';
-        iframe.style.opacity = '0';
+    document.getElementById('slidePrevBtn')?.addEventListener('click', () => PdfViewer.prevPage());
+    document.getElementById('slideNextBtn')?.addEventListener('click', () => PdfViewer.nextPage());
+    document.getElementById('slideCounter')?.addEventListener('click', function (e) {
+      if (e.target.tagName === 'INPUT') return;
+      const inp = document.getElementById('slidePageInput');
+      if (inp) { inp.focus(); inp.select(); }
+    });
+    document.getElementById('slidePageInput')?.addEventListener('change', function () {
+      const n = parseInt(this.value, 10);
+      if (!isNaN(n)) PdfViewer.goToPage(n);
+    });
+    document.getElementById('slidePageInput')?.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const n = parseInt(this.value, 10);
+        if (!isNaN(n)) PdfViewer.goToPage(n);
+        this.blur();
       }
-      if (spinner) spinner.style.display = 'flex';
+    });
 
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
+    const pdfViewerAreaEl = document.getElementById('pdfViewerArea');
+    if (pdfViewerAreaEl) {
+      let hideT = null;
+      pdfViewerAreaEl.addEventListener('pointermove', () => {
+        document.getElementById('slidePrevBtn')?.classList.add('visible');
+        document.getElementById('slideNextBtn')?.classList.add('visible');
+        document.getElementById('slideCounter')?.classList.add('visible');
+        clearTimeout(hideT);
+        hideT = setTimeout(() => {
+          if (!pdfViewerAreaEl.matches(':hover')) {
+            document.getElementById('slidePrevBtn')?.classList.remove('visible');
+            document.getElementById('slideNextBtn')?.classList.remove('visible');
+            document.getElementById('slideCounter')?.classList.remove('visible');
+          }
+        }, 2500);
+      });
+    }
+
+    document.getElementById('timerToggleBtn')?.addEventListener('click', () => PresentationTimer.toggle());
+    document.getElementById('timerResetBtn')?.addEventListener('click', () => PresentationTimer.reset());
+
+    document.getElementById('pdfErrorUseIframeBtn')?.addEventListener('click', () => {
+      if (currentPreviewIndex >= 0) {
+        const item = cachedMateriList[currentPreviewIndex];
+        if (item?.fileId) loadIframeMode(cleanDriveId(item.fileId));
+      }
+    });
+
+    // ============================================================
+    //   KEYBOARD SHORTCUTS — arrow keys work everywhere
+    // ============================================================
+    document.addEventListener('keydown', function (e) {
+      const modal = document.getElementById('previewMateriModal');
+      if (!modal || !modal.classList.contains('show')) return;
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (isFullscreenActive()) toggleFullscreen();
+        else { try { bootstrap.Modal.getInstance(modal)?.hide(); } catch {} }
+        return;
       }
 
-      if (document.activeElement?.blur) document.activeElement.blur();
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
 
-      this.classList.remove('fullscreen-mode');
-      const exitBtn = document.getElementById('fullscreenExitBtn');
-      if (exitBtn) exitBtn.style.display = 'none';
+      const inPdf = PdfViewer.isActive();
+
+      if (inPdf) {
+        if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+          e.preventDefault(); e.stopPropagation();
+          PdfViewer.nextPage(); return;
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+          e.preventDefault(); e.stopPropagation();
+          PdfViewer.prevPage(); return;
+        }
+        if (e.key === ' ') {
+          e.preventDefault(); e.stopPropagation();
+          if (e.shiftKey) PdfViewer.prevPage(); else PdfViewer.nextPage();
+          return;
+        }
+        if (e.key === 'Home') { e.preventDefault(); e.stopPropagation(); PdfViewer.goToPage(1); return; }
+        if (e.key === 'End')  { e.preventDefault(); e.stopPropagation(); PdfViewer.goToPage(PdfViewer.totalPages); return; }
+      }
+
+      if (e.key === 'f' || e.key === 'F') { e.preventDefault(); toggleFullscreen(); return; }
+      if (inPdf && (e.key === '+' || e.key === '=')) { e.preventDefault(); PdfZoom.zoomIn(); return; }
+      if (inPdf && (e.key === '-' || e.key === '_')) { e.preventDefault(); PdfZoom.zoomOut(); return; }
+      if (inPdf && e.key === '0') { e.preventDefault(); PdfZoom.reset(); return; }
+      if (inPdf && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); LaserPointer.toggle(); return; }
+      if (inPdf && (e.key === 'n' || e.key === 'N')) { e.preventDefault(); document.getElementById('notesToggleBtn')?.click(); return; }
+      if (inPdf && (e.key === 't' || e.key === 'T')) { e.preventDefault(); PresentationTimer.toggle(); return; }
     });
 
     // ============================================================
     //   FULLSCREEN
     // ============================================================
+    function isFullscreenActive() {
+      const modal = document.getElementById('previewMateriModal');
+      return !!(document.fullscreenElement || modal?.classList.contains('fullscreen-mode'));
+    }
     function toggleFullscreen() {
       const modalElement = document.getElementById('previewMateriModal');
       const exitBtn = document.getElementById('fullscreenExitBtn');
       if (!modalElement) return;
-
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
+      if (isFullscreenActive()) {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        modalElement.classList.remove('fullscreen-mode');
+        if (exitBtn) exitBtn.style.display = 'none';
       } else {
-        modalElement.requestFullscreen()
-          .then(() => {
-            modalElement.classList.add('fullscreen-mode');
-            if (exitBtn) exitBtn.style.display = 'flex';
-          })
-          .catch(() => showToast('Gagal mengaktifkan fullscreen', 'error'));
+        if (modalElement.requestFullscreen) {
+          modalElement.requestFullscreen()
+            .then(() => { modalElement.classList.add('fullscreen-mode'); if (exitBtn) exitBtn.style.display = 'flex'; })
+            .catch(() => { modalElement.classList.add('fullscreen-mode'); if (exitBtn) exitBtn.style.display = 'flex'; });
+        } else {
+          modalElement.classList.add('fullscreen-mode');
+          if (exitBtn) exitBtn.style.display = 'flex';
+        }
       }
+      setTimeout(() => {
+        if (document.activeElement?.blur) document.activeElement.blur();
+        if (PdfViewer.isActive()) {
+          PdfViewer.rerender();
+          // Force visible
+          document.getElementById('slidePrevBtn')?.classList.add('visible');
+          document.getElementById('slideNextBtn')?.classList.add('visible');
+          document.getElementById('slideCounter')?.classList.add('visible');
+        } else {
+          annotationLayer?._resize();
+        }
+      }, 250);
+      broadcastPresentationState();
     }
-
     document.addEventListener('fullscreenchange', function () {
       const modalElement = document.getElementById('previewMateriModal');
       const exitBtn = document.getElementById('fullscreenExitBtn');
       if (!document.fullscreenElement) {
         modalElement?.classList.remove('fullscreen-mode');
         if (exitBtn) exitBtn.style.display = 'none';
+        setTimeout(() => PdfViewer.isActive() ? PdfViewer.rerender() : annotationLayer?._resize(), 150);
+        broadcastPresentationState();
       } else {
         if (exitBtn) exitBtn.style.display = 'flex';
+        setTimeout(() => {
+          if (PdfViewer.isActive()) {
+            PdfViewer.rerender();
+            document.getElementById('slidePrevBtn')?.classList.add('visible');
+            document.getElementById('slideNextBtn')?.classList.add('visible');
+            document.getElementById('slideCounter')?.classList.add('visible');
+          } else {
+            annotationLayer?._resize();
+          }
+        }, 250);
       }
     });
-
-    document.addEventListener('keydown', function (e) {
-      const modal = document.getElementById('previewMateriModal');
-      if (!modal || !modal.classList.contains('show')) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        if (document.fullscreenElement) {
-          document.exitFullscreen().catch(() => {});
-        } else {
-          try { bootstrap.Modal.getInstance(modal)?.hide(); }
-          catch (err) { /* silent */ }
-        }
-      }
-    });
-
+    window.addEventListener('resize', debounce(() => {
+      if (PdfViewer.isActive() && !PdfViewer.loading) PdfViewer.rerender();
+    }, 200));
     document.getElementById('fullscreenToggleBtn')?.addEventListener('click', toggleFullscreen);
     document.getElementById('fullscreenExitBtn')?.addEventListener('click', toggleFullscreen);
+
+    // ============================================================
+    //   REMOTE SYNC
+    // ============================================================
+    const RemoteSync = {
+      peer: null, connections: new Map(), presenterConn: null,
+      code: null, role: null, onCommand: null, onState: null, onConnectionChange: null,
+      _lastState: null,
+
+      generateCode() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let c = ''; for (let i = 0; i < 6; i++) c += chars[Math.floor(Math.random() * chars.length)];
+        return c;
+      },
+      initPresenter(onCommand, onConnectionChange) {
+        this.destroy();
+        this.role = 'presenter';
+        this.code = this.generateCode();
+        this.onCommand = onCommand;
+        this.onConnectionChange = onConnectionChange;
+        this.peer = new Peer(`pkd-materi-${this.code}`, { debug: 0 });
+        this.peer.on('open', () => console.log('[RemoteSync] Presenter ready. Code:', this.code));
+        this.peer.on('connection', (conn) => {
+          this.connections.set(conn.peer, conn);
+          conn.on('data', (data) => {
+            if (data?.type === 'command') {
+              if (data.command === 'request-strokes') {
+                conn.send({ type: 'strokes-sync', strokes: annotationLayer?.strokes || [] });
+                return;
+              }
+              this.onCommand?.(data.command, data.payload);
+            }
+          });
+          conn.on('close', () => { this.connections.delete(conn.peer); this.onConnectionChange?.(this.connections.size); });
+          conn.on('error', () => { this.connections.delete(conn.peer); this.onConnectionChange?.(this.connections.size); });
+          conn.on('open', () => {
+            this.onConnectionChange?.(this.connections.size);
+            if (this._lastState) conn.send({ type: 'state', state: { ...this._lastState, strokes: annotationLayer?.strokes || [] } });
+          });
+        });
+        this.peer.on('error', (err) => { console.error('[RemoteSync]', err); showToast('Gagal membuat sesi remote: ' + err.type, 'error'); });
+        return this.code;
+      },
+      initRemote(code, onState, onConnectionChange) {
+        this.destroy();
+        this.role = 'remote'; this.code = code;
+        this.onState = onState; this.onConnectionChange = onConnectionChange;
+        this.peer = new Peer({ debug: 0 });
+        this.peer.on('open', () => {
+          const conn = this.peer.connect(`pkd-materi-${code}`, { reliable: true });
+          this.presenterConn = conn;
+          const timeout = setTimeout(() => { if (!conn.open) { this.onConnectionChange?.(false, 'timeout'); this.destroy(); } }, 8000);
+          conn.on('open', () => { clearTimeout(timeout); this.onConnectionChange?.(true); });
+          conn.on('data', (data) => {
+            if (data?.type === 'state') this.onState?.(data.state);
+            else if (data?.type === 'strokes-sync' && annotationLayer) annotationLayer.setStrokes(data.strokes || []);
+            else if (data?.type === 'stroke-add' && annotationLayer) annotationLayer.addStroke(data.stroke);
+            else if (data?.type === 'strokes-erase' && annotationLayer) annotationLayer.removeStrokes(data.ids || []);
+            else if (data?.type === 'strokes-clear' && annotationLayer) annotationLayer.clear(false);
+            else if (data?.type === 'laser-move') LaserPointer.render(data.x, data.y);
+            else if (data?.type === 'laser-hide') LaserPointer.hide();
+            else if (data?.type === 'timer-state') PresentationTimer.setRemoteState(data);
+            else if (data?.type === 'thumbnails-toggle') PdfThumbnails.toggle(data.visible);
+          });
+          conn.on('close', () => { clearTimeout(timeout); this.onConnectionChange?.(false, 'closed'); });
+          conn.on('error', () => { clearTimeout(timeout); this.onConnectionChange?.(false, 'error'); });
+        });
+        this.peer.on('error', (err) => {
+          if (err.type === 'peer-unavailable') this.onConnectionChange?.(false, 'not-found');
+          else this.onConnectionChange?.(false, 'error');
+        });
+      },
+      sendCommand(cmd, payload) { if (this.role === 'remote' && this.presenterConn?.open) this.presenterConn.send({ type: 'command', command: cmd, payload }); },
+      sendState(state) { this._lastState = state; if (this.role === 'presenter') this.connections.forEach(c => { if (c.open) c.send({ type: 'state', state }); }); },
+      broadcastStroke(s) { if (this.role === 'presenter') this.connections.forEach(c => { if (c.open) c.send({ type: 'stroke-add', stroke: s }); }); },
+      broadcastErase(ids) { if (this.role === 'presenter') this.connections.forEach(c => { if (c.open) c.send({ type: 'strokes-erase', ids }); }); },
+      broadcastClear() { if (this.role === 'presenter') this.connections.forEach(c => { if (c.open) c.send({ type: 'strokes-clear' }); }); },
+      broadcastLaser(x, y) { if (this.role === 'presenter') this.connections.forEach(c => { if (c.open) c.send({ type: 'laser-move', x, y }); }); },
+      broadcastLaserHide() { if (this.role === 'presenter') this.connections.forEach(c => { if (c.open) c.send({ type: 'laser-hide' }); }); },
+      broadcastTimer() { if (this.role === 'presenter') { const s = { elapsed: PresentationTimer.elapsed, running: PresentationTimer.running }; this.connections.forEach(c => { if (c.open) c.send({ type: 'timer-state', ...s }); }); } },
+      broadcastThumbnailsToggle() { if (this.role === 'presenter') { const v = PdfThumbnails.visible; this.connections.forEach(c => { if (c.open) c.send({ type: 'thumbnails-toggle', visible: v }); }); } },
+      destroy() {
+        this.connections.forEach(c => { try { c.close(); } catch {} }); this.connections.clear();
+        if (this.presenterConn) { try { this.presenterConn.close(); } catch {} this.presenterConn = null; }
+        if (this.peer) { try { this.peer.destroy(); } catch {} this.peer = null; }
+        this.role = null; this.code = null; this._lastState = null;
+      },
+    };
+
+    // ============================================================
+    //   PRESENTER — ENABLE REMOTE
+    // ============================================================
+    document.getElementById('enableRemoteBtn')?.addEventListener('click', function () {
+      if (RemoteSync.role === 'presenter') { showPresenterRemoteCode(RemoteSync.code); return; }
+      const code = RemoteSync.initPresenter(
+        (cmd, payload) => handleRemoteCommand(cmd, payload),
+        (count) => {
+          const footer = document.querySelector('#previewMateriModal .modal-footer');
+          let badge = document.getElementById('remoteConnectedBadge');
+          if (count > 0) {
+            if (!badge) {
+              badge = document.createElement('span');
+              badge.id = 'remoteConnectedBadge';
+              badge.className = 'badge bg-success ms-2';
+              footer?.prepend(badge);
+            }
+            badge.innerHTML = `<i class="bi bi-broadcast me-1"></i>${count} remote`;
+          } else if (badge) badge.remove();
+        }
+      );
+      presenterRemoteCode = code;
+      showPresenterRemoteCode(code);
+      broadcastPresentationState();
+    });
+
+    function showPresenterRemoteCode(code) {
+      let box = document.getElementById('remoteCodeDisplay');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'remoteCodeDisplay';
+        box.className = 'w-100 text-center mb-2';
+        document.querySelector('#previewMateriModal .modal-footer')?.prepend(box);
+      }
+      box.innerHTML = `
+        <div class="text-white-50 small mb-1"><i class="bi bi-phone-vibrate me-1"></i>Buka materi.html di HP → tap 📱 → kode:</div>
+        <div class="remote-code-box d-inline-block" id="remoteCodeValue" title="Klik untuk salin">${escapeHtml(code)}</div>`;
+      document.getElementById('remoteCodeValue')?.addEventListener('click', () => {
+        navigator.clipboard?.writeText(code).then(
+          () => showToast('Kode disalin: ' + code, 'success'),
+          () => showToast('Gagal menyalin', 'error')
+        );
+      });
+    }
+
+    async function handleRemoteCommand(cmd, payload) {
+      switch (cmd) {
+        case 'next': if (currentPreviewIndex >= 0 && currentPreviewIndex < cachedMateriList.length - 1) openPreview(currentPreviewIndex + 1, { local: true }); break;
+        case 'prev': if (currentPreviewIndex > 0) openPreview(currentPreviewIndex - 1, { local: true }); break;
+        case 'goto': if (typeof payload?.index === 'number' && payload.index >= 0 && payload.index < cachedMateriList.length) openPreview(payload.index, { local: true }); break;
+        case 'toggle-fullscreen': toggleFullscreen(); break;
+        case 'close': try { bootstrap.Modal.getInstance(document.getElementById('previewMateriModal'))?.hide(); } catch {} break;
+        case 'next-page': if (PdfViewer.isActive()) PdfViewer.nextPage(); break;
+        case 'prev-page': if (PdfViewer.isActive()) PdfViewer.prevPage(); break;
+        case 'goto-page': if (PdfViewer.isActive() && typeof payload?.page === 'number') PdfViewer.goToPage(payload.page); break;
+        case 'stroke-add': if (payload?.stroke && annotationLayer) { annotationLayer.addStroke(payload.stroke); RemoteSync.broadcastStroke(payload.stroke); if (PdfViewer.isActive()) AnnoPersistence.setForPage(PdfViewer.currentPage, [...annotationLayer.strokes]); } break;
+        case 'strokes-erase': if (Array.isArray(payload?.ids) && annotationLayer) { annotationLayer.removeStrokes(payload.ids); RemoteSync.broadcastErase(payload.ids); if (PdfViewer.isActive()) AnnoPersistence.setForPage(PdfViewer.currentPage, [...annotationLayer.strokes]); } break;
+        case 'strokes-clear': if (annotationLayer) { annotationLayer.clear(false); RemoteSync.broadcastClear(); if (PdfViewer.isActive()) AnnoPersistence.setForPage(PdfViewer.currentPage, []); } break;
+        case 'laser-move': if (typeof payload?.x === 'number') LaserPointer.render(payload.x, payload.y); break;
+        case 'laser-hide': LaserPointer.hide(); break;
+        case 'timer-toggle': PresentationTimer.toggle(); break;
+        case 'timer-reset': PresentationTimer.reset(); break;
+      }
+    }
+
+    function broadcastPresentationState() {
+      if (RemoteSync.role !== 'presenter') return;
+      const item = cachedMateriList[currentPreviewIndex];
+      const modal = document.getElementById('previewMateriModal');
+      RemoteSync.sendState({
+        index: currentPreviewIndex,
+        total: cachedMateriList.length,
+        judul: item?.judul || '',
+        isFullscreen: isFullscreenActive(),
+        isOpen: !!modal?.classList.contains('show'),
+        mode: PdfViewer.isActive() ? 'pdf' : 'iframe',
+        page: PdfViewer.isActive() ? PdfViewer.currentPage : 1,
+        pageCount: PdfViewer.isActive() ? PdfViewer.totalPages : 1,
+        timer: { elapsed: PresentationTimer.elapsed, running: PresentationTimer.running },
+        list: cachedMateriList.map((m, i) => ({ i, judul: m.judul || '' })),
+      });
+    }
+
+    // ============================================================
+    //   REMOTE — PAIRING
+    // ============================================================
+    document.getElementById('remoteFloatingBtn')?.addEventListener('click', function () {
+      if (RemoteSync.role === 'remote' && RemoteSync.presenterConn?.open) {
+        openRemotePanel();
+      } else {
+        const modal = document.getElementById('remotePairModal');
+        const input = document.getElementById('remoteCodeInput');
+        const err = document.getElementById('remotePairError');
+        if (input) { input.value = ''; input.focus(); }
+        if (err) err.style.display = 'none';
+        if (modal) bootstrap.Modal.getOrCreateInstance(modal).show();
+      }
+    });
+
+    document.getElementById('remoteCodeInput')?.addEventListener('input', function () {
+      this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    });
+
+    document.getElementById('remoteConnectBtn')?.addEventListener('click', function () {
+      const input = document.getElementById('remoteCodeInput');
+      const err = document.getElementById('remotePairError');
+      const code = (input?.value || '').trim().toUpperCase();
+      if (code.length !== 6) { if (err) { err.textContent = 'Kode harus 6 karakter.'; err.style.display = 'block'; } return; }
+      if (typeof Peer === 'undefined') { if (err) { err.textContent = 'PeerJS belum dimuat.'; err.style.display = 'block'; } return; }
+      if (err) err.style.display = 'none';
+      const btn = this;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menghubungkan…';
+
+      RemoteSync.initRemote(
+        code,
+        (state) => renderRemoteState(state),
+        (connected, reason) => {
+          btn.disabled = false;
+          btn.innerHTML = '<i class="bi bi-link-45deg me-1"></i>Hubungkan';
+          if (connected) {
+            bootstrap.Modal.getInstance(document.getElementById('remotePairModal'))?.hide();
+            document.getElementById('remoteFloatingBtn').classList.add('connected');
+            showToast('Terhubung ke presentasi!', 'success');
+            openRemotePanel();
+            LaserPointer.init();
+          } else {
+            let msg = 'Gagal terhubung.';
+            if (reason === 'not-found') msg = 'Kode tidak ditemukan.';
+            else if (reason === 'timeout') msg = 'Waktu habis.';
+            else if (reason === 'closed') msg = 'Koneksi terputus.';
+            if (err) { err.textContent = msg; err.style.display = 'block'; }
+            document.getElementById('remoteFloatingBtn').classList.remove('connected');
+          }
+        }
+      );
+    });
+
+    function openRemotePanel() {
+      const panel = document.getElementById('remoteControlPanel');
+      if (!panel) return;
+      panel.classList.add('show');
+      panel.setAttribute('aria-hidden', 'false');
+      syncRemoteMateriList();
+    }
+
+    document.getElementById('closeRemotePanel')?.addEventListener('click', function () {
+      const panel = document.getElementById('remoteControlPanel');
+      if (panel) { panel.classList.remove('show'); panel.setAttribute('aria-hidden', 'true'); }
+    });
+
+    function renderRemoteState(state) {
+      if (!state) return;
+      lastRemoteState = state;
+      document.getElementById('remoteStatusDot')?.classList.add('on');
+      const text = document.getElementById('remoteStatusText');
+      if (text) text.textContent = state.isOpen ? 'Terhubung · Presentasi Aktif' : 'Terhubung · Presentasi Tertutup';
+      const cur = document.getElementById('remoteCurrentMateri');
+      if (cur) cur.textContent = state.judul ? `${state.judul} (${state.index + 1}/${state.total})` : '—';
+
+      const prev = document.getElementById('remoteBtnPrev');
+      const next = document.getElementById('remoteBtnNext');
+      const fs = document.getElementById('remoteBtnFullscreen');
+      const close = document.getElementById('remoteBtnClose');
+      const view = document.getElementById('remoteBtnView');
+      if (prev) prev.disabled = !state.isOpen || state.index <= 0;
+      if (next) next.disabled = !state.isOpen || state.index >= state.total - 1;
+      if (fs) { fs.disabled = !state.isOpen; fs.innerHTML = state.isFullscreen ? '<i class="bi bi-fullscreen-exit"></i>' : '<i class="bi bi-arrows-fullscreen"></i>'; }
+      if (close) close.disabled = !state.isOpen;
+      if (view) view.disabled = !state.isOpen;
+
+      const pageCtrl = document.getElementById('remotePageControls');
+      const isPdfMode = state.mode === 'pdf' && state.isOpen;
+      if (pageCtrl) pageCtrl.classList.toggle('visible', isPdfMode);
+      if (isPdfMode) {
+        const prevPage = document.getElementById('remoteBtnPrevPage');
+        const nextPage = document.getElementById('remoteBtnNextPage');
+        const pi = document.getElementById('remotePageInput');
+        const pt = document.getElementById('remotePageTotal');
+        if (prevPage) prevPage.disabled = state.page <= 1;
+        if (nextPage) nextPage.disabled = state.page >= state.pageCount;
+        if (pi && document.activeElement !== pi) pi.value = state.page;
+        if (pi) pi.max = state.pageCount;
+        if (pt) pt.textContent = state.pageCount;
+      }
+      if (state.timer) PresentationTimer.setRemoteState(state.timer);
+
+      document.querySelectorAll('#remoteMateriList .remote-materi-item').forEach(el => {
+        el.classList.toggle('active', parseInt(el.dataset.index, 10) === state.index);
+      });
+
+      const remoteModal = document.getElementById('previewMateriModal');
+      const remoteModalOpen = remoteModal?.classList.contains('show');
+      if (remoteModalOpen && state.index !== currentPreviewIndex && state.index >= 0) {
+        openPreview(state.index);
+      }
+      if (remoteModalOpen && state.mode === 'pdf' && PdfViewer.isActive() && state.page !== PdfViewer.currentPage) {
+        PdfViewer.renderPage(state.page);
+      }
+      if (!state.isOpen && remoteModalOpen) {
+        try { bootstrap.Modal.getInstance(remoteModal)?.hide(); } catch {}
+      }
+    }
+
+    function syncRemoteMateriList() {
+      const list = document.getElementById('remoteMateriList');
+      if (!list || RemoteSync.role !== 'remote') return;
+      list.innerHTML = cachedMateriList.map((m, i) => `
+        <div class="remote-materi-item" data-index="${i}">
+          <span class="idx">${i + 1}</span>
+          <span class="text-truncate">${escapeHtml(m.judul || '(tanpa judul)')}</span>
+        </div>`).join('');
+      list.querySelectorAll('.remote-materi-item').forEach(el => {
+        el.addEventListener('click', function () {
+          RemoteSync.sendCommand('goto', { index: parseInt(this.dataset.index, 10) });
+        });
+      });
+    }
+
+    document.getElementById('remoteBtnPrev')?.addEventListener('click', () => RemoteSync.sendCommand('prev'));
+    document.getElementById('remoteBtnNext')?.addEventListener('click', () => RemoteSync.sendCommand('next'));
+    document.getElementById('remoteBtnFullscreen')?.addEventListener('click', () => RemoteSync.sendCommand('toggle-fullscreen'));
+    document.getElementById('remoteBtnClose')?.addEventListener('click', () => RemoteSync.sendCommand('close'));
+    document.getElementById('remoteBtnPrevPage')?.addEventListener('click', () => RemoteSync.sendCommand('prev-page'));
+    document.getElementById('remoteBtnNextPage')?.addEventListener('click', () => RemoteSync.sendCommand('next-page'));
+    document.getElementById('remotePageInput')?.addEventListener('change', function () {
+      const n = parseInt(this.value, 10);
+      if (!isNaN(n) && n >= 1) RemoteSync.sendCommand('goto-page', { page: n });
+    });
+    document.getElementById('remotePageInput')?.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const n = parseInt(this.value, 10);
+        if (!isNaN(n) && n >= 1) RemoteSync.sendCommand('goto-page', { page: n });
+        this.blur();
+      }
+    });
+    document.getElementById('remoteLaserBtn')?.addEventListener('click', () => LaserPointer.toggle());
+
+    document.getElementById('remoteBtnView')?.addEventListener('click', function () {
+      if (!lastRemoteState || !lastRemoteState.isOpen || lastRemoteState.index < 0) {
+        showToast('Tidak ada presentasi aktif.', 'warning');
+        return;
+      }
+      openPreview(lastRemoteState.index);
+      setTimeout(() => {
+        RemoteSync.sendCommand('request-strokes');
+        document.getElementById('remoteControlPanel')?.classList.remove('show');
+      }, 400);
+    });
 
     // ============================================================
     //   SKELETON
@@ -759,18 +2223,16 @@
       if (!container) return;
       let html = '';
       for (let i = 0; i < 6; i++) {
-        html += `
-          <div class="col-md-6 col-lg-4">
-            <div class="glass-card p-4 h-100 d-flex flex-column" style="min-height: 200px;">
-              <div class="d-flex align-items-center mb-3">
-                <div class="skeleton-box skeleton-icon"></div>
-                <div class="skeleton-box skeleton-title ms-3"></div>
-              </div>
-              <div class="skeleton-box skeleton-desc mb-3"></div>
-              <div class="skeleton-box skeleton-desc" style="width: 40%;"></div>
+        html += `<div class="col-md-6 col-lg-4">
+          <div class="glass-card p-4 h-100 d-flex flex-column" style="min-height:200px;">
+            <div class="d-flex align-items-center mb-3">
+              <div class="skeleton-box skeleton-icon"></div>
+              <div class="skeleton-box skeleton-title ms-3"></div>
             </div>
+            <div class="skeleton-box skeleton-desc mb-3"></div>
+            <div class="skeleton-box skeleton-desc" style="width:40%;"></div>
           </div>
-        `;
+        </div>`;
       }
       container.innerHTML = html;
     }
@@ -780,105 +2242,65 @@
     // ============================================================
     (async function boot() {
       const container = document.getElementById('materiContainer');
-
-      // Skeleton HANYA jika benar-benar tidak ada cache
-      // (createPublicCache akan render instan jika cache ada)
       const hasCacheBefore = (function () {
         try {
           const raw = localStorage.getItem('pkd_pub_cache_v1_' + CACHE_KEY);
-          if (!raw) return false;
           const meta = localStorage.getItem('pkd_pub_cache_v1_' + CACHE_KEY + '_meta');
-          if (!meta) return false;
+          if (!raw || !meta) return false;
           const parsed = JSON.parse(meta);
-          const age = Date.now() - (parsed.timestamp || 0);
-          return age < MAX_AGE_MS;
+          return (Date.now() - (parsed.timestamp || 0)) < MAX_AGE_MS;
         } catch { return false; }
       })();
 
       if (container) {
         container.setAttribute('aria-busy', 'true');
-        if (!hasCacheBefore) {
-          renderSkeleton(container);
-        }
+        if (!hasCacheBefore) renderSkeleton(container);
       }
 
       const canAccess = await guardPublicAccess();
       if (!canAccess) return;
+      try { updateNavbarMenu(); } catch {}
 
-      try { updateNavbarMenu(); } catch (e) { /* silent */ }
-
-      // ⚡ CREATE PUBLIC CACHE — key identik dengan index.html prefetch
       cacheInstance = createPublicCache({
-        cacheKey: CACHE_KEY,               // 'materi_list_v1'
-        action: API_ACTION,
-        params: {},
-        ttlMs: TTL_MS,
-        maxAgeMs: MAX_AGE_MS,
-        verbose: false,
-        render: (data, meta) => {
-          renderMateriList(container, data, meta);
-        },
-        onChange: (data, meta) => {
-          if (meta.source === 'network' && meta.changed) {
-            setCacheIndicator('updated', '✓ Diperbarui');
-          }
-        },
-        onError: (err) => {
-          console.warn('[Materi] Cache error:', err.message);
-        },
+        cacheKey: CACHE_KEY, action: API_ACTION, params: {},
+        ttlMs: TTL_MS, maxAgeMs: MAX_AGE_MS, verbose: false,
+        render: (data, meta) => renderMateriList(container, data, meta),
+        onChange: (data, meta) => { if (meta.source === 'network' && meta.changed) setCacheIndicator('updated', '✓ Diperbarui'); },
+        onError: (err) => console.warn('[Materi] Cache error:', err.message),
       });
 
       if (!cacheInstance) {
-        console.error('[Materi] Failed to create cache instance');
         setCacheIndicator('', 'Error');
         if (container) {
-          container.innerHTML = `
-            <div class="col-12">
-              <div class="alert alert-danger text-center">
-                <i class="bi bi-exclamation-triangle me-1"></i>
-                Gagal memuat sistem cache. Silakan refresh halaman.
-                <button type="button" class="btn btn-sm btn-outline-danger rounded-pill mt-3 d-block mx-auto"
-                        onclick="location.reload()">
-                  <i class="bi bi-arrow-clockwise me-1"></i>Refresh
-                </button>
-              </div>
-            </div>
-          `;
+          container.innerHTML = `<div class="col-12"><div class="alert alert-danger text-center">
+            <i class="bi bi-exclamation-triangle me-1"></i>Gagal memuat sistem cache.
+            <button type="button" class="btn btn-sm btn-outline-danger rounded-pill mt-3 d-block mx-auto"
+                    onclick="location.reload()"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+          </div></div>`;
         }
         return;
       }
-
       await cacheInstance.boot();
-
-      // Set indicator final
       const stats = cacheInstance.getStats();
-      if (stats.hasCache) {
-        setCacheIndicator('instant', '⚡ Instan');
-      } else {
-        setCacheIndicator('instant', 'Baru dimuat');
-      }
-
-      console.log('[Materi] ✅ Boot complete — cacheKey:', CACHE_KEY);
+      setCacheIndicator('instant', stats.hasCache ? '⚡ Instan' : 'Baru dimuat');
     })();
 
     // ============================================================
     //   CLEANUP
     // ============================================================
     window.addEventListener('beforeunload', function () {
-      if (cacheInstance) {
-        try { cacheInstance.destroy(); }
-        catch (e) { /* silent */ }
-        cacheInstance = null;
-      }
-      if (cacheIndicatorTimer) {
-        clearTimeout(cacheIndicatorTimer);
-        cacheIndicatorTimer = null;
-      }
-      const iframe = document.getElementById('previewMateriIframe');
-      if (iframe) iframe.src = '';
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
-      }
+      if (cacheInstance) { try { cacheInstance.destroy(); } catch {} cacheInstance = null; }
+      if (cacheIndicatorTimer) { clearTimeout(cacheIndicatorTimer); cacheIndicatorTimer = null; }
+      RemoteSync.destroy();
+      PdfViewer.destroy();
+      PdfThumbnails.destroy();
+      AnnoPersistence.destroy();
+      NotesManager.destroy();
+      PresentationTimer.destroy();
+      LaserPointer.destroy();
+      PdfZoom.destroy();
+      if (annotationLayer) { try { annotationLayer.destroy(); } catch {} annotationLayer = null; }
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     });
 
     // ============================================================
@@ -887,30 +2309,37 @@
     window.__materiDebug = {
       getList: () => cachedMateriList,
       getCacheStats: () => cacheInstance?.getStats() || null,
-      getCacheKey: () => CACHE_KEY,
-      forceRefresh: () => cacheInstance?.forceRefresh(),
-      clearCache: () => cacheInstance?.clearCache(),
-      previewByIndex: (i) => openPreview(i),
-      previewById: (id) => {
-        const item = cachedMateriList.find(m => String(m.id) === String(id));
-        if (item) {
-          const idx = cachedMateriList.indexOf(item);
-          openPreview(idx);
-        } else {
-          console.warn('[Materi] ID not found:', id);
-        }
-      },
+      getCurrentIndex: () => currentPreviewIndex,
+      getRemoteCode: () => presenterRemoteCode,
+      getRemoteRole: () => RemoteSync.role,
+      getStrokes: () => annotationLayer?.strokes || [],
+      getPdfState: () => ({ page: PdfViewer.currentPage, total: PdfViewer.totalPages, active: PdfViewer.isActive() }),
+      getZoom: () => ({ zoom: PdfZoom.zoom, panX: PdfZoom.panX, panY: PdfZoom.panY }),
+      getTimer: () => ({ elapsed: PresentationTimer.elapsed, running: PresentationTimer.running }),
+      getNotes: (page) => NotesManager.getForPage(page || PdfViewer.currentPage),
+      getAnnotations: (page) => AnnoPersistence.getForPage(page || PdfViewer.currentPage),
+      previewByIndex: (i) => openPreview(i, { local: true }),
       toggleFullscreen,
+      enablePresenter: () => document.getElementById('enableRemoteBtn')?.click(),
+      openPairing: () => document.getElementById('remoteFloatingBtn')?.click(),
+      nextPage: () => PdfViewer.nextPage(),
+      prevPage: () => PdfViewer.prevPage(),
+      goToPage: (n) => PdfViewer.goToPage(n),
+      zoomIn: () => PdfZoom.zoomIn(),
+      zoomOut: () => PdfZoom.zoomOut(),
+      resetZoom: () => PdfZoom.reset(),
+      toggleLaser: () => LaserPointer.toggle(),
+      toggleThumbnails: () => PdfThumbnails.toggle(),
+      toggleNotes: () => document.getElementById('notesToggleBtn')?.click(),
+      timerStart: () => PresentationTimer.start(),
+      timerPause: () => PresentationTimer.pause(),
+      timerReset: () => PresentationTimer.reset(),
     };
 
-    console.log(
-      '%c materi.html v28.4.1 — Instant Load + Auto-Update ',
-      'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
-    );
-    console.log(
-      '%c 💡 Debug: window.__materiDebug.getCacheKey() ',
-      'background:#0f172a;color:#fbbf24;padding:2px 6px;border-radius:4px;font-weight:600;'
-    );
+    console.log('%c materi.html v31.1.0 — CORS Fixed + Arrow Keys Everywhere ',
+      'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;');
+    console.log('%c 💡 Debug: window.__materiDebug ',
+      'background:#0f172a;color:#fbbf24;padding:2px 6px;border-radius:4px;font-weight:600;');
   </script>
 </body>
 </html>
