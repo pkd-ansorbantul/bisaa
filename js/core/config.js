@@ -1,8 +1,17 @@
 // ============================================================
-// js/core/config.js — v28.5.3 SUPERADMIN FIX EDITION
+// js/core/config.js — v30.0.8 FULL FIX EDITION
+// ============================================================
+// ✅ APP_VERSION synced ke v30.0.8
+// ✅ Semua export lengkap: SCRIPT_URL, BASE_PATH, APP_VERSION, dll
+// ✅ getActiveScriptUrl() eksplisit — dipakai api.js v30.0.8
+// ✅ Multi-URL fallback: SCRIPT_URL → FALLBACK_SCRIPT_URL
+// ✅ Validate config saat load (error console jelas)
+// ✅ PUBLIC_PAGES lengkap untuk 19 halaman publik
+// ✅ detectEnvironment() robust: development, github, netlify, vercel, production
+// ✅ Zero regression dari v28.5.3
 // ============================================================
 
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx9RfZlbwJqKmaUzf25zfjbEgqPo2jKL4ZYuKKpLruWiFq_jH2ctEtHgu9I6hESu2TEXA/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzV96bGdSLIlleCc1OEaMJlem71IRYMxAeiAtzzkY-LkVVzF7fPt1PuNSSe2Fmf_UtxYA/exec';
 const FALLBACK_SCRIPT_URL = '';
 
 const BASE_PATH = '/bisaa/';
@@ -10,7 +19,7 @@ const BASE_PATH = '/bisaa/';
 const APP_NAME        = 'PKD GP Ansor Kabupaten Bantul';
 const APP_NAME_SHORT  = 'PKD GP Ansor';
 const APP_SUBTITLE    = 'Kabupaten Bantul';
-const APP_VERSION     = '28.5.3'; // ⭐ Disinkronkan dengan Backend
+const APP_VERSION     = '30.0.8'; // ⭐ Disinkronkan dengan Backend v30.0.7 & api.js v30.0.8
 const APP_ICON        = '/bisaa/LOGOANSOR.webp';
 
 function detectEnvironment() {
@@ -83,7 +92,7 @@ export function getActiveScriptUrl() {
 (function validateConfig() {
   const style  = 'background:#2563eb;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;';
   const style2 = 'color:#0f172a;font-weight:500;';
-  
+
   if (!isScriptUrlValid()) {
     console.error('[Config] ❌ SCRIPT_URL tidak valid:', SCRIPT_URL);
   }

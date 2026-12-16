@@ -1,15 +1,15 @@
 // ============================================================
-// js/core/api.js — v30.0.7 FULL FIX (GAS Compatible)
+// js/core/api.js — v30.0.8 FULL FIX (GAS Compatible)
 // ============================================================
 // ✅ Semua menu berfungsi tanpa error
 // ✅ getBootstrapData & getPublicBootstrap diekspor eksplisit
 // ✅ Timeout TTD (25s), Queue (25s), & Bulk (45s) selaras dengan 01_Core_Router.gs v30.0.7
 // ✅ TTD bertingkat robust (Ketua PC → Sekretaris → Instruktur)
 // ✅ SignatureQueue & addBulkToSignatureQueue anti-collapse & anti-timeout
-// ✅ addBulkToSignatureQueue: BATCH KECIL 5 peserta per request (anti body size limit)
+// ✅ addBulkToSignatureQueue: BATCH KECIL 5 peserta + fallback JSON body
 // ✅ Normalisasi response konsisten (array/object/data)
 // ✅ Retry + circuit breaker + dedup GET
-// ✅ Zero regression dari v30.0.3
+// ✅ Zero regression dari v30.0.7
 // ============================================================
 
 import {
@@ -29,7 +29,6 @@ const DEDUP_WINDOW_MS = 500;
 
 const ALLOWED_SIGN_ROLES = ['ketua_pc', 'sekretaris', 'instruktur'];
 
-// Timeout khusus (ms) — disinkronkan dengan 01_Core_Router.gs v30.0.7
 const TTD_TIMEOUT_MS   = 25000;
 const QUEUE_TIMEOUT_MS = 25000;
 const BULK_TIMEOUT_MS  = 45000;
@@ -879,7 +878,7 @@ export function verifyCertificate(nomor) { return callApi('verifyCertificate', {
 export function getNextCertificateNumber() { return callApi('getNextCertificateNumber', {}, 'GET'); }
 
 // ============================================================
-// ⭐ DIGITAL SIGNATURE — v30.0.7 ROBUST
+// ⭐ DIGITAL SIGNATURE — v30.0.8 ROBUST
 // ============================================================
 export function getAllDigitalApprovals() {
   return callApi('getAllDigitalApprovals', {}, 'GET', TTD_TIMEOUT_MS);
@@ -1022,7 +1021,7 @@ export async function getSignatureFullByPeserta(pesertaNamaOrParams) {
 }
 
 // ============================================================
-// ⭐ SIGNATURE QUEUE — v30.0.7 ROBUST (NO SILENT DROP + BATCH KECIL)
+// ⭐ SIGNATURE QUEUE — v30.0.8 (ROBUST + FALLBACK JSON BODY)
 // ============================================================
 
 export async function getSignatureQueue() {
@@ -1074,7 +1073,7 @@ export function addToSignatureQueue(pesertaNama, pesertaId, selectedBy, notes) {
 }
 
 // ============================================================
-// ⭐ addBulkToSignatureQueue — v30.0.7 (ROBUST + BATCH KECIL)
+// ⭐ addBulkToSignatureQueue — v30.0.8 (ROBUST + FALLBACK JSON BODY)
 // ============================================================
 export async function addBulkToSignatureQueue(items, selectedBy) {
   const normalized = (Array.isArray(items) ? items : []).map(it => ({
@@ -1088,7 +1087,7 @@ export async function addBulkToSignatureQueue(items, selectedBy) {
     return { success: false, error: 'Tidak ada peserta dipilih' };
   }
 
-  // 🔥 BATCH KECIL untuk hindari body size limit GAS
+  // 🔥 BATCH KECIL 5 peserta per request
   const BATCH_SIZE = 5;
   const allResults = { added: 0, skipped: 0, total_items: 0, skipped_names: [], errors: [] };
 
@@ -1097,10 +1096,17 @@ export async function addBulkToSignatureQueue(items, selectedBy) {
     console.log(`[Queue] Batch ${Math.floor(i / BATCH_SIZE) + 1}: ${batch.length} items`);
 
     try {
-      const res = await callApi('addBulkToSignatureQueue', {
+      // 🔥 FIX v30.0.8: Kirim via form-urlencoded (default), + fallback JSON body jika hasil 0
+      let res = await callApi('addBulkToSignatureQueue', {
         items: JSON.stringify(batch),
         selected_by: selectedBy || 'admin',
       }, 'POST', BULK_TIMEOUT_MS);
+
+      // Jika hasil 0 (parse gagal di backend), coba kirim via JSON body
+      if (!res || !res.success || (res.data && res.data.added === 0 && res.data.skipped === 0)) {
+        console.warn('[Queue] Form-urlencoded failed or 0 results, trying JSON body...');
+        res = await _addBulkJsonBody(batch, selectedBy);
+      }
 
       if (res && res.success) {
         const data = res.data || {};
@@ -1111,9 +1117,9 @@ export async function addBulkToSignatureQueue(items, selectedBy) {
           allResults.skipped_names.push(...data.skipped_names);
         }
         console.log(`[Queue] Batch ${Math.floor(i / BATCH_SIZE) + 1} ✅ added: ${data.added}, skipped: ${data.skipped}`);
-      } else if (res && res.success === false) {
-        allResults.errors.push(res.error || 'Batch failed');
-        console.error('[Queue] Batch error:', res.error);
+      } else {
+        allResults.errors.push(res?.error || 'Batch failed');
+        console.error('[Queue] Batch error:', res?.error);
       }
     } catch (e) {
       allResults.errors.push(e.message);
@@ -1132,6 +1138,41 @@ export async function addBulkToSignatureQueue(items, selectedBy) {
     data: allResults,
     error: allResults.errors.length > 0 ? allResults.errors[0] : null,
   };
+}
+
+// 🔥 Helper: kirim via JSON body langsung (fallback jika form-urlencoded gagal)
+async function _addBulkJsonBody(batch, selectedBy) {
+  try {
+    const activeUrl = getActiveScriptUrl();
+    const url = activeUrl + '?action=addBulkToSignatureQueue';
+    const body = JSON.stringify({
+      action: 'addBulkToSignatureQueue',
+      items: batch,
+      selected_by: selectedBy || 'admin'
+    });
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), BULK_TIMEOUT_MS);
+
+    const response = await fetch(url, {
+      method: 'POST',
+      mode: 'cors',
+      redirect: 'follow',
+      credentials: 'omit',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timeoutId));
+
+    const text = await response.text();
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      return { success: false, error: 'JSON parse error: ' + e.message };
+    }
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
 }
 
 export function removeFromSignatureQueue(pesertaNama) {
@@ -1289,6 +1330,6 @@ if (typeof document !== 'undefined') {
 }
 
 console.log(
-  `%c API v30.0.7 — FULL FIX TTD Bertingkat & SignatureQueue Batch Kecil Ready ✅ `,
+  `%c API v30.0.8 — FULL FIX TTD Bertingkat & SignatureQueue Batch + JSON Fallback Ready ✅ `,
   'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
 );
