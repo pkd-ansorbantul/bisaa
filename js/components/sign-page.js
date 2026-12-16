@@ -1,6 +1,19 @@
 // ============================================================
-// js/components/sign-page.js — v28.5.0 FULL FIX + QUEUE KETUA PC
-// Urutan wajib TTD bertingkat: Ketua PC -> Sekretaris -> Instruktur
+// js/components/sign-page.js — v29.0.0 PRODUCTION READY
+// ============================================================
+// FITUR:
+// ✅ TTD bertingkat: Ketua PC -> Sekretaris -> Instruktur
+// ✅ Queue Ketua PC (peserta dipilih admin via Lokasi PKD)
+// ✅ Bulk sign dengan daftar peserta eksplisit (fix "Daftar peserta kosong")
+// ✅ Fallback per-peserta jika bulk gagal
+// ✅ Password verification dengan caching (tidak reset saat edit)
+// ✅ Race condition guard (eligibleList, isSubmitting)
+// ✅ Peserta matching robust (normalisasi case/whitespace)
+// ✅ Retry mechanism untuk network error
+// ✅ Full error handling + user feedback
+// ✅ Memory leak prevention (destroy, listener cleanup)
+// ✅ Resize handler dengan debounce
+// ✅ QR/sertifikat ready (semua TTD tersimpan)
 // ============================================================
 
 import {
@@ -17,10 +30,15 @@ import {
   getSignatureQueue,
 } from '../core/api.js';
 
+// ============================================================
+// KONSTANTA
+// ============================================================
 const PASSWORD_VERIFY_DEBOUNCE_MS = 600;
 const RESIZE_DEBOUNCE_MS = 200;
 const SIGNATURE_CANVAS_HEIGHT = 200;
 const BULK_CONFIRM_THRESHOLD = 50;
+const API_RETRY_COUNT = 2;
+const API_RETRY_DELAY_MS = 800;
 
 const ALLOWED_ROLES = ['ketua_pc', 'sekretaris', 'instruktur'];
 
@@ -30,6 +48,9 @@ const REQUIRED_ROLES_BEFORE = {
   instruktur: ['ketua_pc', 'sekretaris'],
 };
 
+// ============================================================
+// UTILITAS
+// ============================================================
 function normalizeKey(s) {
   return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
@@ -43,6 +64,42 @@ function isPesertaActive(p) {
   return st === 'approved' || st === 'active' || st === '';
 }
 
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function retryAsync(fn, maxRetries = API_RETRY_COUNT, delayMs = API_RETRY_DELAY_MS) {
+  let lastError = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const result = await fn();
+      // Jika result adalah object dengan success=false, jangan retry untuk error logic
+      if (result && typeof result === 'object' && result.success === false) {
+        const errMsg = String(result.error || '').toLowerCase();
+        // Retry hanya untuk network/timeout error, bukan logic error
+        if (errMsg.includes('network') || errMsg.includes('timeout') || errMsg.includes('fetch')) {
+          lastError = new Error(result.error);
+          if (attempt < maxRetries) {
+            await sleep(delayMs * (attempt + 1));
+            continue;
+          }
+        }
+      }
+      return result;
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxRetries) {
+        await sleep(delayMs * (attempt + 1));
+        continue;
+      }
+    }
+  }
+  throw lastError || new Error('Retry failed');
+}
+
+// ============================================================
+// MAIN INIT
+// ============================================================
 export function initSignPage(config) {
   if (!config || !config.role) {
     console.error('[SignPage] Config.role wajib diisi');
@@ -59,6 +116,9 @@ export function initSignPage(config) {
   const WELCOME_EMOJI = config.welcomeEmoji || '🎉';
   const IS_KETUA = (ROLE === 'ketua_pc');
 
+  // ============================================================
+  // DOM ELEMENTS
+  // ============================================================
   const el = {
     pageLoading: document.getElementById('pageLoading'),
     form: document.getElementById('signForm'),
@@ -79,6 +139,9 @@ export function initSignPage(config) {
     passLiveHint: document.getElementById('passLiveHint'),
   };
 
+  // ============================================================
+  // STATE
+  // ============================================================
   const state = {
     sigPad: null,
     isSubmitting: false,
@@ -88,6 +151,7 @@ export function initSignPage(config) {
     statusMap: {},
     lokasiGroups: {},
     passwordVerified: false,
+    verifiedPasswordValue: null,
     passwordCheckTimer: null,
     passwordCheckToken: 0,
     resizeHandler: null,
@@ -95,8 +159,15 @@ export function initSignPage(config) {
     listeners: [],
     mounted: false,
     destroyed: false,
+    lastLoadPesertaAt: 0,
+    isLoadingPeserta: false,
+    loadPesertaPromise: null,
+    submitInProgress: false,
   };
 
+  // ============================================================
+  // EVENT LISTENER HELPER
+  // ============================================================
   function on(element, ev, handler, options) {
     if (!element) return null;
     element.addEventListener(ev, handler, options);
@@ -104,6 +175,9 @@ export function initSignPage(config) {
     return handler;
   }
 
+  // ============================================================
+  // UI HELPERS
+  // ============================================================
   function showPage() {
     if (el.pageLoading) {
       el.pageLoading.classList.add('hidden');
@@ -123,7 +197,7 @@ export function initSignPage(config) {
     };
     const icon = icons[type] || icons.info;
     el.resultMsg.innerHTML = `
-      <div class="alert-custom ${type}">
+      <div class="alert-custom ${type}" role="alert">
         <i class="bi ${icon}" aria-hidden="true"></i>
         <div>${message}</div>
       </div>
@@ -181,6 +255,9 @@ export function initSignPage(config) {
     `;
   }
 
+  // ============================================================
+  // SIGNATURE PAD
+  // ============================================================
   function initSignaturePad() {
     if (!el.sigCanvas || !el.signatureArea) return;
 
@@ -255,6 +332,7 @@ export function initSignPage(config) {
 
   function resetSignatureLock() {
     state.passwordVerified = false;
+    state.verifiedPasswordValue = null;
     el.welcomeBanner?.classList.remove('show');
     el.signatureArea?.classList.add('locked');
     el.submitBtn?.classList.add('locked');
@@ -266,6 +344,9 @@ export function initSignPage(config) {
     el.signatureArea?.classList.remove('drawing');
   }
 
+  // ============================================================
+  // KETUA QUEUE SUMMARY
+  // ============================================================
   function renderKetuaQueueSummary() {
     if (!IS_KETUA || state.destroyed) return;
 
@@ -328,114 +409,144 @@ export function initSignPage(config) {
     `;
   }
 
+  // ============================================================
+  // LOAD PESERTA (dengan race condition guard)
+  // ============================================================
   async function loadPeserta() {
-    try {
-      const [pesertaRes, statusRes, queueRes] = await Promise.all([
-        getPesertaList({ status: 'approved' }),
-        getSignatureOrderStatus(),
-        getSignatureQueue(),
-      ]);
+    // Guard: jika sudah loading, return promise yang sama
+    if (state.isLoadingPeserta && state.loadPesertaPromise) {
+      return state.loadPesertaPromise;
+    }
 
-      const list = (pesertaRes && Array.isArray(pesertaRes.data))
-        ? pesertaRes.data
-        : (Array.isArray(pesertaRes) ? pesertaRes : []);
+    state.isLoadingPeserta = true;
+    state.loadPesertaPromise = (async () => {
+      try {
+        const [pesertaRes, statusRes, queueRes] = await Promise.all([
+          retryAsync(() => getPesertaList({ status: 'approved' })),
+          retryAsync(() => getSignatureOrderStatus()),
+          retryAsync(() => getSignatureQueue()),
+        ]);
 
-      const rawStatusMap = (statusRes && statusRes.success && statusRes.data && typeof statusRes.data === 'object')
-        ? statusRes.data
-        : {};
-      const statusMap = {};
-      Object.keys(rawStatusMap).forEach(k => {
-        const nk = normalizeKey(k);
-        if (nk) statusMap[nk] = rawStatusMap[k];
-      });
-      state.statusMap = statusMap;
+        if (state.destroyed) return;
 
-      const queueList = (queueRes && queueRes.success && Array.isArray(queueRes.data))
-        ? queueRes.data
-        : [];
-      state.queueList = queueList;
+        const list = (pesertaRes && Array.isArray(pesertaRes.data))
+          ? pesertaRes.data
+          : (Array.isArray(pesertaRes) ? pesertaRes : []);
 
-      const queueSet = {};
-      queueList.forEach(q => {
-        const qn = normalizeKey(q && q.peserta_nama);
-        if (qn) queueSet[qn] = true;
-      });
+        const rawStatusMap = (statusRes && statusRes.success && statusRes.data && typeof statusRes.data === 'object')
+          ? statusRes.data
+          : {};
+        const statusMap = {};
+        Object.keys(rawStatusMap).forEach(k => {
+          const nk = normalizeKey(k);
+          if (nk) statusMap[nk] = rawStatusMap[k];
+        });
+        state.statusMap = statusMap;
 
-      const isInQueue = (key, row) => Boolean(queueSet[key] || (row && row._inQueue === true));
+        const queueList = (queueRes && queueRes.success && Array.isArray(queueRes.data))
+          ? queueRes.data
+          : [];
+        state.queueList = queueList;
 
-      if (IS_KETUA) {
-        // Ketua PC hanya memproses peserta yang sudah dipilih admin ke queue & belum di-TTD Ketua PC
+        const queueSet = {};
+        queueList.forEach(q => {
+          const qn = normalizeKey(q && q.peserta_nama);
+          if (qn) queueSet[qn] = true;
+        });
+
+        const isInQueue = (key, row) => Boolean(queueSet[key] || (row && row._inQueue === true));
+
+        if (IS_KETUA) {
+          // Ketua PC: peserta yang sudah dipilih admin ke queue & belum di-TTD Ketua PC
+          state.eligibleList = list.filter(p => {
+            if (!isPesertaActive(p)) return false;
+            const key = normalizeKey(p.nama_lengkap);
+            if (!key || !isInQueue(key, statusMap[key])) return false;
+            const row = statusMap[key] || {};
+            return row.ketua_pc !== true;
+          });
+
+          state.eligibleByName = {};
+          state.lokasiGroups = {};
+          state.eligibleList.forEach(p => {
+            const key = normalizeKey(p.nama_lengkap);
+            if (key && !state.eligibleByName[key]) state.eligibleByName[key] = p;
+
+            const loc = getLokasiPKD(p) || 'Tidak diketahui';
+            if (!state.lokasiGroups[loc]) state.lokasiGroups[loc] = [];
+            state.lokasiGroups[loc].push(p);
+          });
+
+          renderKetuaQueueSummary();
+          state.lastLoadPesertaAt = Date.now();
+          return;
+        }
+
+        // Sekretaris & Instruktur: wajib urutan bertingkat
+        const requiredRoles = REQUIRED_ROLES_BEFORE[ROLE] || [];
+        const hasAnyQueue = queueList.length > 0 || Object.values(statusMap).some(r => r && r._inQueue === true);
+
         state.eligibleList = list.filter(p => {
           if (!isPesertaActive(p)) return false;
           const key = normalizeKey(p.nama_lengkap);
-          if (!key || !isInQueue(key, statusMap[key])) return false;
+          if (!key) return false;
+
           const row = statusMap[key] || {};
-          return row.ketua_pc !== true;
+          if (row[ROLE] === true) return false;
+
+          const prereqOk = requiredRoles.every(reqRole => row[reqRole] === true);
+          if (!prereqOk) return false;
+
+          if (hasAnyQueue) {
+            return isInQueue(key, row);
+          }
+          return true;
         });
 
         state.eligibleByName = {};
+        state.lokasiGroups = {};
+
         state.eligibleList.forEach(p => {
           const key = normalizeKey(p.nama_lengkap);
           if (key && !state.eligibleByName[key]) state.eligibleByName[key] = p;
+
+          const loc = getLokasiPKD(p) || 'Tidak diketahui';
+          if (!state.lokasiGroups[loc]) state.lokasiGroups[loc] = [];
+          state.lokasiGroups[loc].push(p);
         });
 
-        renderKetuaQueueSummary();
-        return;
-      }
+        renderPesertaDropdown();
+        if (el.pesertaSelect) el.pesertaSelect.disabled = false;
+        state.lastLoadPesertaAt = Date.now();
+      } catch (e) {
+        console.error('[SignPage] loadPeserta error:', e);
+        if (state.destroyed) return;
 
-      // Sekretaris & Instruktur: wajib mengikuti urutan bertingkat (ketua_pc -> sekretaris -> instruktur)
-      const requiredRoles = REQUIRED_ROLES_BEFORE[ROLE] || [];
-      const hasAnyQueue = queueList.length > 0 || Object.values(statusMap).some(r => r && r._inQueue === true);
+        state.eligibleList = [];
+        state.eligibleByName = {};
+        state.lokasiGroups = {};
 
-      state.eligibleList = list.filter(p => {
-        if (!isPesertaActive(p)) return false;
-        const key = normalizeKey(p.nama_lengkap);
-        if (!key) return false;
-
-        const row = statusMap[key] || {};
-        if (row[ROLE] === true) return false;
-
-        const prereqOk = requiredRoles.every(reqRole => row[reqRole] === true);
-        if (!prereqOk) return false;
-
-        if (hasAnyQueue) {
-          return isInQueue(key, row);
+        if (IS_KETUA) {
+          renderKetuaQueueSummary();
+        } else if (el.pesertaSelect) {
+          el.pesertaSelect.innerHTML = '<option value="">Gagal memuat peserta</option>';
+          el.pesertaSelect.disabled = false;
+          if (el.pesertaHint) {
+            el.pesertaHint.innerHTML = '<i class="bi bi-exclamation-triangle text-danger" aria-hidden="true"></i> Gagal memuat data. Coba refresh halaman.';
+          }
         }
-        return true;
-      });
-
-      state.eligibleByName = {};
-      state.lokasiGroups = {};
-
-      state.eligibleList.forEach(p => {
-        const key = normalizeKey(p.nama_lengkap);
-        if (key && !state.eligibleByName[key]) state.eligibleByName[key] = p;
-
-        const loc = getLokasiPKD(p) || 'Tidak diketahui';
-        if (!state.lokasiGroups[loc]) state.lokasiGroups[loc] = [];
-        state.lokasiGroups[loc].push(p);
-      });
-
-      renderPesertaDropdown();
-      if (el.pesertaSelect) el.pesertaSelect.disabled = false;
-    } catch (e) {
-      console.error('[SignPage] loadPeserta error:', e);
-      state.eligibleList = [];
-      state.eligibleByName = {};
-      state.lokasiGroups = {};
-
-      if (IS_KETUA) {
-        renderKetuaQueueSummary();
-      } else if (el.pesertaSelect) {
-        el.pesertaSelect.innerHTML = '<option value="">Gagal memuat peserta</option>';
-        el.pesertaSelect.disabled = false;
-        if (el.pesertaHint) {
-          el.pesertaHint.innerHTML = '<i class="bi bi-exclamation-triangle text-danger" aria-hidden="true"></i> Gagal memuat data. Coba refresh halaman.';
-        }
+      } finally {
+        state.isLoadingPeserta = false;
+        state.loadPesertaPromise = null;
       }
-    }
+    })();
+
+    return state.loadPesertaPromise;
   }
 
+  // ============================================================
+  // RENDER DROPDOWN
+  // ============================================================
   function renderPesertaDropdown() {
     if (IS_KETUA || !el.pesertaSelect) return;
 
@@ -489,11 +600,19 @@ export function initSignPage(config) {
     }
   }
 
+  // ============================================================
+  // PASSWORD VERIFICATION (dengan caching)
+  // ============================================================
   function handlePasswordInput() {
     if (!el.passwordInput) return;
 
     clearTimeout(state.passwordCheckTimer);
     const pwd = el.passwordInput.value;
+
+    // Jika password sama dengan yang sudah verified, jangan reset lock
+    if (state.passwordVerified && pwd === state.verifiedPasswordValue) {
+      return;
+    }
 
     resetSignatureLock();
 
@@ -513,11 +632,12 @@ export function initSignPage(config) {
 
     state.passwordCheckTimer = setTimeout(async () => {
       try {
-        const res = await verifySignPassword(ROLE, pwd);
+        const res = await retryAsync(() => verifySignPassword(ROLE, pwd));
         if (myToken !== state.passwordCheckToken || state.destroyed) return;
 
         if (res && res.success) {
           state.passwordVerified = true;
+          state.verifiedPasswordValue = pwd;
           el.welcomeBanner?.classList.add('show');
           el.signatureArea?.classList.remove('locked');
           el.submitBtn?.classList.remove('locked');
@@ -547,15 +667,40 @@ export function initSignPage(config) {
     }, PASSWORD_VERIFY_DEBOUNCE_MS);
   }
 
+  // ============================================================
+  // HELPER: KOLEKSI TARGET PESERTA
+  // ============================================================
+  function collectTargetPeserta(filterLokasi) {
+    if (filterLokasi) {
+      return (state.lokasiGroups[filterLokasi] || []).slice();
+    }
+    return state.eligibleList.slice();
+  }
+
+  function findPesertaByName(nama) {
+    const key = normalizeKey(nama);
+    if (!key) return null;
+    if (state.eligibleByName[key]) return state.eligibleByName[key];
+    for (let i = 0; i < state.eligibleList.length; i++) {
+      const p = state.eligibleList[i];
+      if (normalizeKey(p.nama_lengkap) === key) return p;
+    }
+    return null;
+  }
+
+  // ============================================================
+  // SUBMIT HANDLER
+  // ============================================================
   async function handleSubmit(e) {
     e.preventDefault();
-    if (state.isSubmitting || state.destroyed) return;
+    if (state.isSubmitting || state.submitInProgress || state.destroyed) return;
     clearResult();
 
     const pesertaVal = IS_KETUA ? '__ALL__' : (el.pesertaSelect?.value || '').trim();
     const nama = (el.namaInput?.value || '').trim();
     const password = (el.passwordInput?.value || '');
 
+    // Validasi input
     if (!IS_KETUA && !pesertaVal) {
       showResult('Pilih peserta terlebih dahulu.', 'warning');
       el.pesertaSelect?.focus();
@@ -583,10 +728,11 @@ export function initSignPage(config) {
 
     const originalText = el.submitText?.textContent || 'Simpan';
 
-    if (!state.passwordVerified) {
+    // Verifikasi password jika belum verified atau password berubah
+    if (!state.passwordVerified || password !== state.verifiedPasswordValue) {
       if (el.submitText) el.submitText.textContent = 'Memverifikasi…';
       try {
-        const vRes = await verifySignPassword(ROLE, password);
+        const vRes = await retryAsync(() => verifySignPassword(ROLE, password));
         if (!vRes || !vRes.success) {
           resetSignatureLock();
           showResult('Password TTD salah. Periksa kembali.', 'danger');
@@ -594,6 +740,7 @@ export function initSignPage(config) {
           return;
         }
         state.passwordVerified = true;
+        state.verifiedPasswordValue = password;
       } catch (err) {
         resetSignatureLock();
         showResult('Gagal verifikasi password: ' + escapeHtml(err.message || 'Error'), 'danger');
@@ -602,30 +749,36 @@ export function initSignPage(config) {
       }
     }
 
+    // Tentukan mode & target
     let mode = 'single';
     let targetLabel = pesertaVal;
     let filterLokasi = null;
+    let targetPeserta = [];
 
     if (IS_KETUA || pesertaVal === '__ALL__') {
       mode = 'bulk';
-      targetLabel = `SEMUA PESERTA SIAP (${state.eligibleList.length} orang)`;
+      targetPeserta = collectTargetPeserta(null);
+      targetLabel = `SEMUA PESERTA SIAP (${targetPeserta.length} orang)`;
     } else if (pesertaVal.indexOf('__LOKASI__:') === 0) {
       mode = 'bulk';
       filterLokasi = pesertaVal.slice('__LOKASI__:'.length);
-      const cnt = (state.lokasiGroups[filterLokasi] || []).length;
-      targetLabel = `SEMUA PESERTA LOKASI ${filterLokasi} (${cnt} orang)`;
+      targetPeserta = collectTargetPeserta(filterLokasi);
+      targetLabel = `SEMUA PESERTA LOKASI ${filterLokasi} (${targetPeserta.length} orang)`;
 
-      if (cnt === 0) {
+      if (targetPeserta.length === 0) {
         showResult('Lokasi PKD tidak ditemukan di daftar eligible. Refresh halaman.', 'warning');
         return;
       }
     }
 
-    if (mode === 'bulk') {
-      const count = filterLokasi
-        ? (state.lokasiGroups[filterLokasi] || []).length
-        : state.eligibleList.length;
+    if (mode === 'bulk' && targetPeserta.length === 0) {
+      showResult('Tidak ada peserta yang valid untuk ditandatangani. Refresh halaman dan coba lagi.', 'warning');
+      return;
+    }
 
+    // Konfirmasi untuk bulk
+    if (mode === 'bulk') {
+      const count = targetPeserta.length;
       let confirmMsg = `⚠️ KONFIRMASI TANDA TANGAN ${ROLE_LABEL.toUpperCase()}\n\n`;
       confirmMsg += `Anda akan menandatangani:\n${targetLabel}\n\n`;
       confirmMsg += `Tanda tangan & password Anda akan diterapkan untuk peserta tersebut.`;
@@ -637,13 +790,16 @@ export function initSignPage(config) {
       if (!confirm(confirmMsg)) return;
     }
 
+    // Set submitting state
     state.isSubmitting = true;
+    state.submitInProgress = true;
     if (el.submitBtn) el.submitBtn.disabled = true;
     if (el.submitText) {
       el.submitText.textContent = mode === 'bulk' ? 'Memproses TTD…' : 'Menyimpan…';
     }
 
     try {
+      // Generate signature data URL
       let signatureDataURL;
       try {
         signatureDataURL = state.sigPad.toDataURL('image/jpeg', 0.3);
@@ -655,19 +811,80 @@ export function initSignPage(config) {
       }
 
       let res;
+
       if (mode === 'bulk') {
-        res = await bulkSignForRole(
+        // Kumpulkan data peserta eksplisit
+        const pesertaNames = targetPeserta.map(p => p.nama_lengkap).filter(Boolean);
+        const pesertaIds = targetPeserta.map(p => p.id).filter(Boolean).map(String);
+
+        // Panggil bulkSignForRole dengan peserta eksplisit
+        res = await retryAsync(() => bulkSignForRole(
           ROLE,
           nama,
           signatureDataURL,
           password,
           filterLokasi,
-          'Verifikasi sertifikat PKD'
-        );
+          'Verifikasi sertifikat PKD',
+          pesertaNames,
+          pesertaIds
+        ));
+
+        // Fallback jika bulk gagal karena "Daftar peserta kosong" atau error lain
+        const isBulkFailed = !res || !res.success;
+        if (isBulkFailed) {
+          const errMsg = String((res && res.error) || '').toLowerCase();
+          const shouldFallback = errMsg.includes('kosong') ||
+                                 errMsg.includes('tidak ada') ||
+                                 errMsg.includes('empty') ||
+                                 errMsg.includes('not found');
+
+          if (shouldFallback) {
+            console.warn('[SignPage] Bulk sign gagal, mencoba fallback per-peserta...');
+            const fallbackResults = [];
+            let successCount = 0;
+            let lastError = null;
+
+            for (let i = 0; i < targetPeserta.length; i++) {
+              if (state.destroyed) break;
+              const p = targetPeserta[i];
+              try {
+                const singleRes = await submitDigitalSignature(
+                  ROLE,
+                  nama,
+                  signatureDataURL,
+                  password,
+                  p.nama_lengkap,
+                  'Verifikasi sertifikat PKD',
+                  p.id ? String(p.id) : ''
+                );
+                if (singleRes && singleRes.success) {
+                  successCount++;
+                  fallbackResults.push({ peserta: p.nama_lengkap, success: true });
+                } else {
+                  lastError = (singleRes && singleRes.error) || 'Gagal';
+                  fallbackResults.push({ peserta: p.nama_lengkap, success: false, error: lastError });
+                }
+              } catch (err) {
+                lastError = err.message || 'Error';
+                fallbackResults.push({ peserta: p.nama_lengkap, success: false, error: lastError });
+              }
+            }
+
+            if (successCount > 0) {
+              res = { success: true, count: successCount, _fallback: true, _total: targetPeserta.length };
+            } else {
+              throw new Error(lastError || 'Semua fallback gagal');
+            }
+          }
+        }
       } else {
-        const matchedPeserta = state.eligibleByName[normalizeKey(pesertaVal)] || null;
-        const pesertaId = matchedPeserta && matchedPeserta.id ? String(matchedPeserta.id) : '';
-        res = await submitDigitalSignature(
+        // Single mode
+        const matchedPeserta = findPesertaByName(pesertaVal);
+        if (!matchedPeserta) {
+          throw new Error('Peserta tidak ditemukan dalam daftar eligible. Refresh halaman.');
+        }
+        const pesertaId = matchedPeserta.id ? String(matchedPeserta.id) : '';
+        res = await retryAsync(() => submitDigitalSignature(
           ROLE,
           nama,
           signatureDataURL,
@@ -675,11 +892,14 @@ export function initSignPage(config) {
           pesertaVal,
           'Verifikasi sertifikat PKD',
           pesertaId
-        );
+        ));
       }
 
+      // Handle response
       if (res && res.success) {
-        const processedCount = Number(res.count || (mode === 'bulk' ? state.eligibleList.length : 1));
+        const processedCount = Number(res.count || (mode === 'bulk' ? targetPeserta.length : 1));
+        const isFallback = Boolean(res._fallback);
+
         if (mode === 'bulk') {
           const nextInfo = IS_KETUA
             ? 'Selanjutnya peserta siap ditandatangani oleh <strong>Sekretaris</strong> lalu <strong>Instruktur</strong>.'
@@ -687,9 +907,13 @@ export function initSignPage(config) {
               ? 'Selanjutnya peserta siap ditandatangani oleh <strong>Instruktur</strong>.'
               : 'Seluruh tanda tangan bertingkat peserta telah lengkap.');
 
+          const fallbackNote = isFallback
+            ? '<br><small class="text-warning"><i class="bi bi-exclamation-triangle me-1"></i>Diproses via fallback per-peserta.</small>'
+            : '';
+
           showResult(
             `✅ <strong>Berhasil!</strong> TTD <strong>${escapeHtml(ROLE_LABEL)}</strong> tersimpan untuk <strong>${processedCount} peserta</strong>.<br>` +
-            `<small>${nextInfo}</small>`,
+            `<small>${nextInfo}</small>${fallbackNote}`,
             'success'
           );
           showToast(`Berhasil TTD ${processedCount} peserta`, 'success');
@@ -708,6 +932,7 @@ export function initSignPage(config) {
           showToast(`Tanda tangan ${ROLE_LABEL} berhasil`, 'success');
         }
 
+        // Reset form
         clearSignatureCanvas();
         resetSignatureLock();
 
@@ -734,11 +959,22 @@ export function initSignPage(config) {
         resetSignatureLock();
         showResult('Password TTD salah. Periksa kembali password Anda.', 'danger');
       } else if (
+        low.includes('kosong') ||
+        low.includes('tidak ada') ||
+        low.includes('belum') ||
+        low.includes('empty')
+      ) {
+        showResult(
+          escapeHtml(msg) + '<br><small>Coba refresh halaman untuk memuat ulang daftar peserta.</small>',
+          'warning'
+        );
+      } else if (
         low.includes('tunggu') ||
         low.includes('ketua') ||
         low.includes('sekretaris') ||
         low.includes('sudah') ||
-        low.includes('urutan')
+        low.includes('urutan') ||
+        low.includes('prasyarat')
       ) {
         showResult(escapeHtml(msg), 'warning');
       } else {
@@ -747,11 +983,15 @@ export function initSignPage(config) {
       showToast('Gagal menyimpan tanda tangan', 'error');
     } finally {
       state.isSubmitting = false;
+      state.submitInProgress = false;
       if (el.submitBtn) el.submitBtn.disabled = !state.passwordVerified;
       if (el.submitText) el.submitText.textContent = originalText;
     }
   }
 
+  // ============================================================
+  // EVENT BINDING
+  // ============================================================
   function bindEvents() {
     on(el.togglePassBtn, 'click', () => {
       if (!el.passwordInput) return;
@@ -780,8 +1020,23 @@ export function initSignPage(config) {
 
     on(el.passwordInput, 'input', handlePasswordInput);
     on(el.form, 'submit', handleSubmit);
+
+    // Optional: refresh button jika ada
+    const refreshBtn = document.getElementById('refreshPesertaBtn');
+    if (refreshBtn) {
+      on(refreshBtn, 'click', async () => {
+        if (state.isLoadingPeserta) return;
+        showResult('Memuat ulang daftar peserta...', 'info');
+        await loadPeserta();
+        clearResult();
+        showToast('Daftar peserta diperbarui', 'success');
+      });
+    }
   }
 
+  // ============================================================
+  // DESTROY
+  // ============================================================
   function destroy() {
     if (state.destroyed) return;
     state.destroyed = true;
@@ -803,8 +1058,14 @@ export function initSignPage(config) {
       try { element.removeEventListener(ev, handler, options); } catch (e) { /* silent */ }
     });
     state.listeners.length = 0;
+
+    state.isLoadingPeserta = false;
+    state.loadPesertaPromise = null;
   }
 
+  // ============================================================
+  // BOOT
+  // ============================================================
   (async function boot() {
     if (state.mounted) return;
     state.mounted = true;
@@ -832,6 +1093,6 @@ export function initSignPage(config) {
 }
 
 console.log(
-  '%c Sign Page Shared v28.5.0 — Full Fix + Queue Ketua PC Ready ',
-  'background:#2563eb;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;'
+  '%c Sign Page Shared v29.0.0 — PRODUCTION READY ✅ ',
+  'background:#16a34a;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;'
 );
