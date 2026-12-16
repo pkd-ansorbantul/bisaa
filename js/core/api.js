@@ -1,14 +1,15 @@
 // ============================================================
-// js/core/api.js — v30.0.3 FULL FIX (GAS Compatible)
+// js/core/api.js — v30.0.7 FULL FIX (GAS Compatible)
 // ============================================================
 // ✅ Semua menu berfungsi tanpa error
 // ✅ getBootstrapData & getPublicBootstrap diekspor eksplisit
-// ✅ Timeout TTD (25s), Queue (25s), & Bulk (45s) selaras dengan 01_Core_Router.gs v30.0.3
+// ✅ Timeout TTD (25s), Queue (25s), & Bulk (45s) selaras dengan 01_Core_Router.gs v30.0.7
 // ✅ TTD bertingkat robust (Ketua PC → Sekretaris → Instruktur)
 // ✅ SignatureQueue & addBulkToSignatureQueue anti-collapse & anti-timeout
+// ✅ addBulkToSignatureQueue: BATCH KECIL 5 peserta per request (anti body size limit)
 // ✅ Normalisasi response konsisten (array/object/data)
 // ✅ Retry + circuit breaker + dedup GET
-// ✅ Zero regression dari v30.0.2
+// ✅ Zero regression dari v30.0.3
 // ============================================================
 
 import {
@@ -28,7 +29,7 @@ const DEDUP_WINDOW_MS = 500;
 
 const ALLOWED_SIGN_ROLES = ['ketua_pc', 'sekretaris', 'instruktur'];
 
-// Timeout khusus (ms) — disinkronkan dengan 01_Core_Router.gs v30.0.3
+// Timeout khusus (ms) — disinkronkan dengan 01_Core_Router.gs v30.0.7
 const TTD_TIMEOUT_MS   = 25000;
 const QUEUE_TIMEOUT_MS = 25000;
 const BULK_TIMEOUT_MS  = 45000;
@@ -878,7 +879,7 @@ export function verifyCertificate(nomor) { return callApi('verifyCertificate', {
 export function getNextCertificateNumber() { return callApi('getNextCertificateNumber', {}, 'GET'); }
 
 // ============================================================
-// ⭐ DIGITAL SIGNATURE — v30.0.3 ROBUST (TIMEOUT SYNCED)
+// ⭐ DIGITAL SIGNATURE — v30.0.7 ROBUST
 // ============================================================
 export function getAllDigitalApprovals() {
   return callApi('getAllDigitalApprovals', {}, 'GET', TTD_TIMEOUT_MS);
@@ -941,14 +942,7 @@ export async function verifySignPassword(role, password) {
 }
 
 export function bulkSignForRole(
-  role,
-  nama,
-  signature,
-  password,
-  filterPac,
-  kegunaan,
-  pesertaNames,
-  pesertaIds
+  role, nama, signature, password, filterPac, kegunaan, pesertaNames, pesertaIds
 ) {
   if (!role || !ALLOWED_SIGN_ROLES.includes(role)) {
     return Promise.resolve({ success: false, error: 'Role tidak valid' });
@@ -975,10 +969,7 @@ export function bulkSignForRole(
   }
 
   const params = {
-    role,
-    nama,
-    signature,
-    password,
+    role, nama, signature, password,
     filterPac: filterPac || '',
     kegunaan: kegunaan || 'Untuk verifikasi sertifikat PKD',
   };
@@ -1031,7 +1022,7 @@ export async function getSignatureFullByPeserta(pesertaNamaOrParams) {
 }
 
 // ============================================================
-// ⭐ SIGNATURE QUEUE — v30.0.3 (ROBUST — NO SILENT DROP)
+// ⭐ SIGNATURE QUEUE — v30.0.7 ROBUST (NO SILENT DROP + BATCH KECIL)
 // ============================================================
 
 export async function getSignatureQueue() {
@@ -1082,11 +1073,14 @@ export function addToSignatureQueue(pesertaNama, pesertaId, selectedBy, notes) {
   }, 'POST', QUEUE_TIMEOUT_MS);
 }
 
+// ============================================================
+// ⭐ addBulkToSignatureQueue — v30.0.7 (ROBUST + BATCH KECIL)
+// ============================================================
 export async function addBulkToSignatureQueue(items, selectedBy) {
   const normalized = (Array.isArray(items) ? items : []).map(it => ({
-    peserta_nama: String(it.peserta_nama || it.nama || '').trim(),
+    peserta_nama: String(it.peserta_nama || it.nama || it.nama_peserta || '').trim(),
     peserta_id:   String(it.peserta_id || it.id || ''),
-    selected_by:  String(it.selected_by || selectedBy || 'ketua_pc'),
+    selected_by:  String(it.selected_by || selectedBy || 'admin'),
     notes:        String(it.notes || ''),
   })).filter(x => x.peserta_nama);
 
@@ -1094,22 +1088,50 @@ export async function addBulkToSignatureQueue(items, selectedBy) {
     return { success: false, error: 'Tidak ada peserta dipilih' };
   }
 
-  try {
-    const res = await callApi('addBulkToSignatureQueue', {
-      items: JSON.stringify(normalized),
-      selected_by: selectedBy || 'ketua_pc',
-    }, 'POST', BULK_TIMEOUT_MS);
+  // 🔥 BATCH KECIL untuk hindari body size limit GAS
+  const BATCH_SIZE = 5;
+  const allResults = { added: 0, skipped: 0, total_items: 0, skipped_names: [], errors: [] };
 
-    if (res && typeof res === 'object') {
-      if (res.success && res.data) {
-        console.log(`[Queue] bulk added: ${res.data.added}, skipped: ${res.data.skipped}, total: ${res.data.total_items}`);
+  for (let i = 0; i < normalized.length; i += BATCH_SIZE) {
+    const batch = normalized.slice(i, i + BATCH_SIZE);
+    console.log(`[Queue] Batch ${Math.floor(i / BATCH_SIZE) + 1}: ${batch.length} items`);
+
+    try {
+      const res = await callApi('addBulkToSignatureQueue', {
+        items: JSON.stringify(batch),
+        selected_by: selectedBy || 'admin',
+      }, 'POST', BULK_TIMEOUT_MS);
+
+      if (res && res.success) {
+        const data = res.data || {};
+        allResults.added += Number(data.added || 0);
+        allResults.skipped += Number(data.skipped || 0);
+        allResults.total_items += Number(data.total_items || 0);
+        if (Array.isArray(data.skipped_names)) {
+          allResults.skipped_names.push(...data.skipped_names);
+        }
+        console.log(`[Queue] Batch ${Math.floor(i / BATCH_SIZE) + 1} ✅ added: ${data.added}, skipped: ${data.skipped}`);
+      } else if (res && res.success === false) {
+        allResults.errors.push(res.error || 'Batch failed');
+        console.error('[Queue] Batch error:', res.error);
       }
-      return res;
+    } catch (e) {
+      allResults.errors.push(e.message);
+      console.error('[Queue] Batch exception:', e);
     }
-    return { success: true, data: res };
-  } catch (e) {
-    return { success: false, error: e.message || 'Timeout tambah antrean' };
+
+    if (i + BATCH_SIZE < normalized.length) {
+      await new Promise(r => setTimeout(r, 400));
+    }
   }
+
+  console.log(`[Queue] bulk total added: ${allResults.added}, skipped: ${allResults.skipped}, total: ${allResults.total_items}`);
+
+  return {
+    success: allResults.added > 0 || allResults.skipped > 0,
+    data: allResults,
+    error: allResults.errors.length > 0 ? allResults.errors[0] : null,
+  };
 }
 
 export function removeFromSignatureQueue(pesertaNama) {
@@ -1267,6 +1289,6 @@ if (typeof document !== 'undefined') {
 }
 
 console.log(
-  `%c API v30.0.3 — FULL FIX TTD Bertingkat & SignatureQueue Robust Ready ✅ `,
+  `%c API v30.0.7 — FULL FIX TTD Bertingkat & SignatureQueue Batch Kecil Ready ✅ `,
   'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
 );
