@@ -1,13 +1,17 @@
 // ============================================================
-// VIEW: tanda-tangan.js — v48.0.0 FULL FIX EDITION
+// VIEW: tanda-tangan.js — v48.0.2 FULL FIX EDITION
 // ============================================================
-// ✅ Fix Timeout AddBulkToSignatureQueue & Queue (selaras api.js)
-// ✅ Fix Dual Format TTD (Base64 v30 & Drive ID legacy)
-// ✅ Fix Grouping Nama Peserta Case-Insensitive (anti-duplikat baris)
-// ✅ Fix Tombol "Buka Halaman" & "Salin Link" per Role
-// ✅ Fix "Pilih Semua" mengikuti filter Lokasi/Pencarian aktif
-// ✅ Fix Binding Tombol Modal Hapus & Download QR (static/dynamic)
-// ✅ Fix Enter-to-Save Password Role & Anti-Double Submit
+// ✅ FIX: Rekap menampilkan SEMUA peserta (approved) + status TTD
+// ✅ FIX: groupApprovals() tidak skip row jika peserta_nama kosong
+// ✅ FIX: refreshFromCache() dipanggil ulang setelah loadAllData
+// ✅ FIX: Log detail untuk debugging rekap
+// ✅ FIX: Timeout AddBulkToSignatureQueue & Queue (selaras api.js)
+// ✅ FIX: Dual Format TTD (Base64 v30 & Drive ID legacy)
+// ✅ FIX: Grouping Nama Peserta Case-Insensitive
+// ✅ FIX: Tombol "Buka Halaman" & "Salin Link" per Role
+// ✅ FIX: "Pilih Semua" mengikuti filter Lokasi/Pencarian aktif
+// ✅ FIX: Binding Tombol Modal Hapus & Download QR
+// ✅ FIX: Enter-to-Save Password Role & Anti-Double Submit
 // ============================================================
 
 import {
@@ -82,7 +86,7 @@ function copyTextToClipboard(text) {
 }
 
 // ============================================================
-//   AUTO-INJECT DOM (MODAL & FILTER) — fallback jika HTML belum ada
+//   AUTO-INJECT DOM (MODAL & FILTER)
 // ============================================================
 const MODAL_QR_HTML = `
 <div class="modal fade" id="qrModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="qrModalLabel" aria-hidden="true" data-dynamic="true">
@@ -210,7 +214,7 @@ function ensureDOM() {
 }
 
 // ============================================================
-//   HELPER: PARSE & GROUP APPROVALS (Mendukung Base64 v30 & Drive ID)
+//   HELPER: PARSE & GROUP APPROVALS (v48.0.2 FIX)
 // ============================================================
 function parseApprovalRow(row, role) {
   const rawNama = String(row.nama || row.signer_name || '').trim();
@@ -244,22 +248,51 @@ function parseApprovalRow(row, role) {
   };
 }
 
+/**
+ * v48.0.2 FIX: Group approvals + pesertaList (approved) sebagai base
+ * → Rekap TIDAK PERNAH 0 jika ada peserta approved
+ */
 function groupApprovals(rawList, pesertaList = []) {
   const map = {};
 
+  // Build lookup peserta
   const lokasiById = {};
   const lokasiByName = {};
   (pesertaList || []).forEach(p => {
-    if (p.id) {
-      lokasiById[String(p.id).trim()] = getPesertaLokasi(p) || '—';
-    }
-    if (p.nama_lengkap) {
-      lokasiByName[normalizeKey(p.nama_lengkap)] = getPesertaLokasi(p) || '—';
+    if (p.id) lokasiById[String(p.id).trim()] = getPesertaLokasi(p) || '—';
+    if (p.nama_lengkap) lokasiByName[normalizeKey(p.nama_lengkap)] = getPesertaLokasi(p) || '—';
+  });
+
+  // 🔥 v48.0.2: Base dari peserta approved
+  (pesertaList || []).forEach(p => {
+    const status = String(p.status || '').toLowerCase().trim();
+    if (status !== 'approved' && status !== 'active' && status !== '') return;
+    const nama = String(p.nama_lengkap || '').trim();
+    if (!nama) return;
+    const key = normalizeKey(nama);
+    if (!map[key]) {
+      map[key] = {
+        peserta_nama: nama,
+        peserta_id: String(p.id || ''),
+        lokasi_pkd: getPesertaLokasi(p) || '—',
+        ketua_pc_hasTtd: false, ketua_pc_nama: '', ketua_pc_imgSrc: '', ketua_pc_driveId: '', ketua_pc_timestamp: '',
+        sekretaris_hasTtd: false, sekretaris_nama: '', sekretaris_imgSrc: '', sekretaris_driveId: '', sekretaris_timestamp: '',
+        instruktur_hasTtd: false, instruktur_nama: '', instruktur_imgSrc: '', instruktur_driveId: '', instruktur_timestamp: '',
+      };
     }
   });
 
+  // 🔥 v48.0.2: Tambahkan approvals
   (rawList || []).forEach(row => {
-    const peserta = String(row.peserta_nama || row.nama_peserta || '').trim();
+    let peserta = String(row.peserta_nama || row.nama_peserta || '').trim();
+
+    // Fallback: jika peserta_nama kosong, coba lookup by peserta_id
+    if (!peserta && row.peserta_id) {
+      const pid = String(row.peserta_id);
+      const found = (pesertaList || []).find(p => String(p.id) === pid);
+      if (found) peserta = String(found.nama_lengkap || '').trim();
+    }
+
     if (!peserta) return;
 
     const key = normalizeKey(peserta);
@@ -369,7 +402,7 @@ export async function mount() {
     isLoadingQueue: false,
   });
 
-  // Render kartu halaman tanda tangan per role (Buka Halaman + Salin Link)
+  // Render kartu halaman tanda tangan per role
   const signRow = getEl('signRoleCardsRow');
   if (signRow) {
     signRow.innerHTML = ROLE_ORDER.map((r, i) => {
@@ -405,6 +438,14 @@ export async function mount() {
   // Subscribe data real-time / cache
   await ctx.subscribeToData();
 
+  // 🔥 v48.0.2 FIX: Delayed refresh (data mungkin baru selesai load)
+  setTimeout(() => {
+    if (ctx.mounted) {
+      console.log('[tanda-tangan] delayed refreshFromCache');
+      refreshFromCache();
+    }
+  }, 1500);
+
   // Muat antrean & status password
   loadSignatureQueue();
   loadPasswordStatus();
@@ -438,11 +479,18 @@ export function unmount() {
 }
 
 // ============================================================
-//   REFRESH FROM CACHE
+//   REFRESH FROM CACHE — v48.0.2
 // ============================================================
 function refreshFromCache() {
   const pesertaList = AdminModule.getPesertaList() || [];
-  ctx.state.grouped = groupApprovals(AdminModule.getDigitalApprovals() || [], pesertaList);
+  const rawApprovals = AdminModule.getDigitalApprovals() || [];
+
+  console.log(`[tanda-tangan] refreshFromCache: peserta=${pesertaList.length}, rawApprovals=${rawApprovals.length}`);
+
+  ctx.state.grouped = groupApprovals(rawApprovals, pesertaList);
+
+  console.log(`[tanda-tangan] grouped=${ctx.state.grouped.length}`);
+
   populateRekapPkdFilter(ctx.state.grouped);
   renderTable();
 }
@@ -477,22 +525,18 @@ function populateRekapPkdFilter(grouped) {
 //   EVENT BINDING
 // ============================================================
 function bindEvents() {
-  // Search tabel rekap
   ctx.on(getEl('searchInput'), 'input', debounce(e => {
     ctx.state.searchQuery = e.target.value;
     renderTable();
   }, SEARCH_DEBOUNCE));
 
-  // Filter rekap PKD
   ctx.on(getEl('filterRekapPkd'), 'change', e => {
     ctx.state.rekapPkdFilter = e.target.value;
     renderTable();
   });
 
-  // Refresh semua data
   ctx.on(getEl('refreshBtn'), 'click', handleRefresh);
 
-  // Kontrol Queue
   ctx.on(getEl('adminClearQueueBtn'), 'click', handleClearQueue);
   ctx.on(getEl('adminSelectAllCandidatesBtn'), 'click', handleSelectAllCandidates);
   ctx.on(getEl('adminRefreshQueueBtn'), 'click', e => {
@@ -502,12 +546,10 @@ function bindEvents() {
   });
   ctx.on(getEl('adminAddSelectedToQueueBtn'), 'click', handleAddSelectedToQueue);
 
-  // Search kandidat
   ctx.on(getEl('adminQueueSearchInput'), 'input', debounce(e => {
     renderAdminCandidateList(e.target.value.toLowerCase());
   }, SEARCH_DEBOUNCE));
 
-  // Filter lokasi kandidat
   ctx.on(getEl('adminQueueLokasiFilter'), 'change', e => {
     const val = e.target.value;
     const selectBtn = getEl('adminSelectByLokasiBtn');
@@ -515,7 +557,6 @@ function bindEvents() {
     renderAdminCandidateList(getEl('adminQueueSearchInput')?.value.toLowerCase() || '');
   });
 
-  // Pilih semua berdasarkan Lokasi PKD
   ctx.on(getEl('adminSelectByLokasiBtn'), 'click', () => {
     const lokasi = getEl('adminQueueLokasiFilter')?.value;
     if (!lokasi) return;
@@ -530,7 +571,6 @@ function bindEvents() {
     showToast(`${count} peserta dari ${lokasi} dipilih`, 'success');
   });
 
-  // Checkbox kandidat
   ctx.on(getEl('adminCandidateList'), 'change', e => {
     const cb = e.target.closest('.queue-candidate-checkbox');
     if (!cb) return;
@@ -539,7 +579,6 @@ function bindEvents() {
     updateAdminSelectedCount();
   });
 
-  // Hapus 1 peserta dari Queue
   ctx.on(getEl('adminQueueList'), 'click', async e => {
     const btn = e.target.closest('[data-remove-queue]');
     if (!btn) return;
@@ -562,7 +601,6 @@ function bindEvents() {
     }
   });
 
-  // Salin link role
   ctx.on(getEl('signRoleCardsRow'), 'click', e => {
     const btn = e.target.closest('[data-copy-role]');
     if (!btn) return;
@@ -574,11 +612,9 @@ function bindEvents() {
     });
   });
 
-  // Tombol Modal (static maupun dynamic)
   ctx.on(getEl('downloadQrSertifikatBtn'), 'click', downloadQRSertifikat);
   ctx.on(getEl('confirmDeleteBtn'), 'click', executeDelete);
 
-  // Enter-to-save pada input password role
   ROLE_ORDER.forEach(role => {
     const inputEl = getEl(ROLE_INPUT_MAP[role]);
     ctx.on(inputEl, 'keydown', e => {
@@ -590,9 +626,7 @@ function bindEvents() {
     });
   });
 
-  // Delegated document click
   ctx.on(document, 'click', e => {
-    // Aksi tabel rekap (QR / Delete)
     const actionBtn = e.target.closest('[data-action]');
     if (actionBtn) {
       e.preventDefault();
@@ -603,14 +637,12 @@ function bindEvents() {
       return;
     }
 
-    // Preview gambar TTD Drive ID
     const imgDrive = e.target.closest('[data-preview-ttd]');
     if (imgDrive) {
       window.open(`https://drive.google.com/file/d/${imgDrive.dataset.previewTtd}/view`, '_blank', 'noopener');
       return;
     }
 
-    // Preview gambar TTD Base64
     const imgBase64 = e.target.closest('[data-preview-base64]');
     if (imgBase64) {
       const win = window.open('', '_blank', 'noopener');
@@ -621,7 +653,6 @@ function bindEvents() {
       return;
     }
 
-    // Toggle lihat/sembunyikan password
     const toggleBtn = e.target.closest('[data-toggle-pass]');
     if (toggleBtn) {
       const input = getEl(toggleBtn.dataset.togglePass);
@@ -633,14 +664,12 @@ function bindEvents() {
       return;
     }
 
-    // Simpan password role
     const saveBtn = e.target.closest('[data-save-role]');
     if (saveBtn) {
       savePassword(saveBtn.dataset.saveRole, saveBtn);
       return;
     }
 
-    // Fallback dismiss modal jika Bootstrap JS gagal
     const dismissBtn = e.target.closest('[data-bs-dismiss="modal"]');
     if (dismissBtn && (typeof bootstrap === 'undefined' || !bootstrap.Modal)) {
       const modalEl = dismissBtn.closest('.modal');
@@ -734,7 +763,6 @@ async function loadSignatureQueue(force = false) {
     return !queueSet.has(normalizeKey(p.nama_lengkap));
   });
 
-  // Bersihkan ID terpilih yang sudah masuk ke queue
   const validCandidateIds = new Set(candidates.map(p => String(p.id)));
   Array.from(ctx.state.selectedQueueCandidateIds).forEach(id => {
     if (!validCandidateIds.has(id)) ctx.state.selectedQueueCandidateIds.delete(id);
@@ -948,7 +976,7 @@ async function handleClearQueue(e) {
 }
 
 // ============================================================
-//   HANDLER: SELECT ALL CANDIDATES (mengikuti filter aktif)
+//   HANDLER: SELECT ALL CANDIDATES
 // ============================================================
 function handleSelectAllCandidates() {
   const searchQuery = getEl('adminQueueSearchInput')?.value.toLowerCase() || '';
@@ -975,7 +1003,7 @@ function handleSelectAllCandidates() {
 }
 
 // ============================================================
-//   RENDER TABLE REKAP
+//   RENDER TABLE REKAP — v48.0.2
 // ============================================================
 function renderTable() {
   const table = getEl('signatureTable');
@@ -1059,7 +1087,7 @@ async function handleRefresh(e) {
 }
 
 // ============================================================
-//   MODAL HELPERS (SAFE BOOTSTRAP + FALLBACK)
+//   MODAL HELPERS
 // ============================================================
 function showModalSafe(modalEl) {
   if (!modalEl) return;
