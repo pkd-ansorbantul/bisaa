@@ -11,7 +11,7 @@
 // ✅ Zero regression dari v28.5.3
 // ============================================================
 
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzV96bGdSLIlleCc1OEaMJlem71IRYMxAeiAtzzkY-LkVVzF7fPt1PuNSSe2Fmf_UtxYA/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyuln8Ekrld7MEfXSROK0SVVgUL7tP_n7gESFyodtoTetwgsF0I_9wZ2gISLnITWToyoQ/exec';
 const FALLBACK_SCRIPT_URL = '';
 
 const BASE_PATH = '/bisaa/';
