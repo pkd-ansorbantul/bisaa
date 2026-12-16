@@ -1,10 +1,11 @@
 // ============================================================
-// VIEW: tanda-tangan.js — v48.0.2 FULL FIX EDITION
+// VIEW: tanda-tangan.js — v48.0.3 FULL FIX EDITION
 // ============================================================
 // ✅ FIX: Rekap menampilkan SEMUA peserta (approved) + status TTD
 // ✅ FIX: groupApprovals() tidak skip row jika peserta_nama kosong
 // ✅ FIX: refreshFromCache() dipanggil ulang setelah loadAllData
 // ✅ FIX: Log detail untuk debugging rekap
+// ✅ FIX: handleAddSelectedToQueue() — batch kecil + log detail
 // ✅ FIX: Timeout AddBulkToSignatureQueue & Queue (selaras api.js)
 // ✅ FIX: Dual Format TTD (Base64 v30 & Drive ID legacy)
 // ✅ FIX: Grouping Nama Peserta Case-Insensitive
@@ -214,7 +215,7 @@ function ensureDOM() {
 }
 
 // ============================================================
-//   HELPER: PARSE & GROUP APPROVALS (v48.0.2 FIX)
+//   HELPER: PARSE & GROUP APPROVALS (v48.0.3)
 // ============================================================
 function parseApprovalRow(row, role) {
   const rawNama = String(row.nama || row.signer_name || '').trim();
@@ -222,7 +223,6 @@ function parseApprovalRow(row, role) {
   const rawKegunaan = String(row.kegunaan || '').trim();
   const timestamp = row.timestamp || row.approved_at || '';
 
-  // Format v30: nama berisi "data:image/png;base64,...", nama penanda tangan di kegunaan setelah " | "
   if (rawNama.startsWith('data:image/')) {
     const parts = rawKegunaan.split(' | ');
     const signerName = parts.length > 1
@@ -237,7 +237,6 @@ function parseApprovalRow(row, role) {
     };
   }
 
-  // Format legacy: driveId berisi Google Drive File ID, nama berisi nama penanda tangan
   const isDriveId = rawDriveId.length > 10 && !/^\d+$/.test(rawDriveId);
   return {
     hasTtd: isDriveId,
@@ -248,14 +247,9 @@ function parseApprovalRow(row, role) {
   };
 }
 
-/**
- * v48.0.2 FIX: Group approvals + pesertaList (approved) sebagai base
- * → Rekap TIDAK PERNAH 0 jika ada peserta approved
- */
 function groupApprovals(rawList, pesertaList = []) {
   const map = {};
 
-  // Build lookup peserta
   const lokasiById = {};
   const lokasiByName = {};
   (pesertaList || []).forEach(p => {
@@ -263,7 +257,7 @@ function groupApprovals(rawList, pesertaList = []) {
     if (p.nama_lengkap) lokasiByName[normalizeKey(p.nama_lengkap)] = getPesertaLokasi(p) || '—';
   });
 
-  // 🔥 v48.0.2: Base dari peserta approved
+  // 🔥 Base dari peserta approved
   (pesertaList || []).forEach(p => {
     const status = String(p.status || '').toLowerCase().trim();
     if (status !== 'approved' && status !== 'active' && status !== '') return;
@@ -282,11 +276,10 @@ function groupApprovals(rawList, pesertaList = []) {
     }
   });
 
-  // 🔥 v48.0.2: Tambahkan approvals
+  // 🔥 Tambahkan approvals
   (rawList || []).forEach(row => {
     let peserta = String(row.peserta_nama || row.nama_peserta || '').trim();
 
-    // Fallback: jika peserta_nama kosong, coba lookup by peserta_id
     if (!peserta && row.peserta_id) {
       const pid = String(row.peserta_id);
       const found = (pesertaList || []).find(p => String(p.id) === pid);
@@ -438,7 +431,7 @@ export async function mount() {
   // Subscribe data real-time / cache
   await ctx.subscribeToData();
 
-  // 🔥 v48.0.2 FIX: Delayed refresh (data mungkin baru selesai load)
+  // 🔥 v48.0.3: Delayed refresh
   setTimeout(() => {
     if (ctx.mounted) {
       console.log('[tanda-tangan] delayed refreshFromCache');
@@ -479,7 +472,7 @@ export function unmount() {
 }
 
 // ============================================================
-//   REFRESH FROM CACHE — v48.0.2
+//   REFRESH FROM CACHE — v48.0.3
 // ============================================================
 function refreshFromCache() {
   const pesertaList = AdminModule.getPesertaList() || [];
@@ -880,14 +873,19 @@ function updateAdminSelectedCount() {
 }
 
 // ============================================================
-//   HANDLER: ADD SELECTED TO QUEUE
+//   HANDLER: ADD SELECTED TO QUEUE — v48.0.3 ROBUST
 // ============================================================
 async function handleAddSelectedToQueue(e) {
   if (ctx.saving) return;
 
   const items = Array.from(ctx.state.selectedQueueCandidateIds).map(id => {
     const p = ctx.state.candidateList.find(x => String(x.id) === String(id));
-    return p ? { peserta_nama: p.nama_lengkap, peserta_id: String(id) } : null;
+    return p ? {
+      peserta_nama: p.nama_lengkap,
+      peserta_id: String(id),
+      selected_by: 'admin',
+      notes: ''
+    } : null;
   }).filter(Boolean);
 
   if (!items.length) {
@@ -899,44 +897,48 @@ async function handleAddSelectedToQueue(e) {
   const restore = setBtnLoading(e.currentTarget, true);
 
   try {
+    console.log(`[AddQueue] Sending ${items.length} items...`);
+
     const res = await withTimeout(
       addBulkToSignatureQueue(items, 'admin'),
       BULK_QUEUE_TIMEOUT_MS,
       'AddBulkToSignatureQueue'
     );
 
+    console.log('[AddQueue] Response:', res);
+
     if (res && res.success) {
-      const data = res.data || res;
+      const data = res.data || {};
       const added = Number(data.added || 0);
       const skipped = Number(data.skipped || 0);
-      const notFound = Array.isArray(data.notFound) ? data.notFound.length : 0;
+      const total = Number(data.total_items || 0);
 
       ctx.state.selectedQueueCandidateIds.clear();
 
       if (added > 0) {
         let msg = `✅ ${added} peserta ditambahkan`;
         if (skipped > 0) msg += ` (${skipped} sudah ada)`;
-        if (notFound > 0) msg += ` (${notFound} tidak ditemukan)`;
         showToast(msg, 'success');
       } else if (skipped > 0) {
         showToast(`⚠️ Semua ${skipped} peserta sudah ada di antrean`, 'warning');
-      } else if (notFound > 0) {
-        showToast(`❌ ${notFound} peserta tidak ditemukan di database`, 'error');
       } else {
-        showToast(`⚠️ Tidak ada peserta ditambahkan`, 'warning');
+        showToast(`⚠️ Tidak ada peserta ditambahkan (total: ${total})`, 'warning');
       }
 
       ctx.state.retryCount = 0;
       await loadSignatureQueue(true);
     } else {
-      showToast(`❌ ${res?.error || 'Gagal menambahkan ke antrean'}`, 'error');
-      if (res?._errorType === 'timeout') {
+      const errMsg = (res && res.error) || 'Gagal menambahkan ke antrean';
+      showToast(`❌ ${errMsg}`, 'error');
+      console.error('[AddQueue] Failed:', res);
+
+      if (res && res._errorType === 'timeout') {
         ctx.state.retryCount = 0;
         await loadSignatureQueue(true);
       }
     }
   } catch (err) {
-    console.error('[AddQueue] Error:', err);
+    console.error('[AddQueue] Exception:', err);
     showToast(`❌ ${err.message || 'Timeout. Memeriksa ulang antrean...'}`, 'error');
     ctx.state.retryCount = 0;
     await loadSignatureQueue(true);
@@ -1003,7 +1005,7 @@ function handleSelectAllCandidates() {
 }
 
 // ============================================================
-//   RENDER TABLE REKAP — v48.0.2
+//   RENDER TABLE REKAP — v48.0.3
 // ============================================================
 function renderTable() {
   const table = getEl('signatureTable');
