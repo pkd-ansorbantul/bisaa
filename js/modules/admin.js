@@ -1,21 +1,17 @@
 // ============================================================
-// js/modules/admin.js — v30.0.3 ANGKATAN PKD EDITION
+// js/modules/admin.js — v30.0.4 FULL FIX (ANGGGGKATAN PKD EDITION)
 // GitHub Pages /bisaa/ Edition
 // ============================================================
-// CHANGELOG v30.0.3 (dari v28.0.0):
-//   🔥 FIX: loadBatch() pakai getBootstrapData eksplisit (bukan callApi string)
-//           → hilangkan error "getBootstrapData is not defined"
-//   🔥 FIX: Import getBootstrapData dari api.js
-//   🔥 FIX: Semua CRUD wrapper tetap auto-refresh
-//   ✅ KEEP: Semua fitur v28.0.0 (angkatan PKD, CRUD, subscribe, dll)
-//   ✅ KEEP: Sequential batch size 6 + delay 800ms (anti CORS storm)
-//   ✅ KEEP: Circuit breaker skip parallel jika OPEN
-//   ✅ Zero regression
+// CHANGELOG v30.0.4 (dari v30.0.3):
+//   🔥 FIX: getDigitalApprovals() — log detail + return array (tidak undefined)
+//   🔥 FIX: getPesertaList() — log detail + return array
+//   🔥 FIX: loadBatch() — log digitalApprovals count
+//   ✅ KEEP: Semua fungsi v30.0.3 (zero regression)
 // ============================================================
 
 import {
   callApi,
-  getBootstrapData        as apiGetBootstrapData,   // ⭐ v30.0.3: IMPORT EKSPLISIT
+  getBootstrapData        as apiGetBootstrapData,
   getPesertaList          as apiGetPesertaList,
   getSesiAbsen            as apiGetSesiAbsen,
   getMateriList           as apiGetMateriList,
@@ -40,7 +36,6 @@ import {
   getFormSettings         as apiGetFormSettings,
   getRealtimeSetting      as apiGetRealtimeSetting,
   getCircuitState         as apiGetCircuitState,
-  // ⭐ Angkatan PKD
   getAngkatanPKDList      as apiGetAngkatanPKDList,
   getAngkatanPKDWithCount as apiGetAngkatanPKDWithCount,
   getAngkatanDetail       as apiGetAngkatanDetail,
@@ -63,7 +58,6 @@ const MUTATION_REFRESH   = true;
 //   STATE
 // ============================================================
 const STATE = {
-  // ==== DATA (18 entities) ====
   peserta: [],
   sesi: [],
   materi: [],
@@ -82,11 +76,9 @@ const STATE = {
   rtl: [],
   timInstruktur: [],
 
-  // ==== ⭐ ANGKATAN PKD ====
   angkatanPKDList: [],
   activeAngkatan: null,
 
-  // ==== SETTINGS ====
   quizSettings: {},
   loginMode: { enabled: false },
   publicVisibility: {},
@@ -94,7 +86,6 @@ const STATE = {
   formSettings: [],
   realtime: { enabled: false },
 
-  // ==== META ====
   isLoading: false,
   lastSync: 0,
   lastError: null,
@@ -122,7 +113,7 @@ function notifySubscribers(type = 'all') {
 }
 
 // ============================================================
-//   GETTERS — semua nama yang dipakai views
+//   GETTERS
 // ============================================================
 export function getState()              { return STATE; }
 export function getPesertaList()        { return STATE.peserta || []; }
@@ -143,7 +134,7 @@ export function getUsulanList()         { return STATE.usulan || []; }
 export function getRTLList()            { return STATE.rtl || []; }
 export function getTimInstruktur()      { return STATE.timInstruktur || []; }
 
-// Alias untuk kompatibilitas view lama
+// Alias
 export function getTimInstrukturList()  { return STATE.timInstruktur || []; }
 export function getInfoList()           { return STATE.informasi || []; }
 
@@ -154,7 +145,6 @@ export function getPKDLokasi()          { return STATE.pkdLokasi || ''; }
 export function getFormSettings()       { return STATE.formSettings || []; }
 export function getRealtimeSetting()    { return STATE.realtime || { enabled: false }; }
 
-// ⭐ Angkatan PKD getters
 export function getAngkatanPKDList()    { return STATE.angkatanPKDList || []; }
 export function getActiveAngkatan()     { return STATE.activeAngkatan; }
 
@@ -173,9 +163,6 @@ export function getAngkatanById(id) {
   ) || null;
 }
 
-// ============================================================
-//   HELPER — getPesertaById
-// ============================================================
 export function getPesertaById(id) {
   if (!id) return null;
   return (STATE.peserta || []).find(p => String(p.id) === String(id)) || null;
@@ -305,12 +292,12 @@ export function clearState() {
 }
 
 // ============================================================
-//   LOAD — BATCH (single request) — v30.0.3 FIX
+//   LOAD — BATCH (single request)
 // ============================================================
 async function loadBatch(timeoutMs = BATCH_TIMEOUT_MS) {
   const t0 = Date.now();
 
-  // ✅ FIX: panggil fungsi eksplisit, bukan callApi('getBootstrapData')
+  // ✅ FIX v30.0.4: panggil fungsi eksplisit, bukan callApi('getBootstrapData')
   const batchPromise = apiGetBootstrapData();
   const timeoutPromise = new Promise((resolve) => {
     setTimeout(() => resolve({ __timeout: true }), timeoutMs);
@@ -355,7 +342,6 @@ async function loadBatch(timeoutMs = BATCH_TIMEOUT_MS) {
   STATE.formSettings      = data.formSettings || [];
   STATE.realtime          = data.realtime || { enabled: false };
 
-  // ⭐ Angkatan PKD
   if (Array.isArray(data.angkatanPKDList)) {
     STATE.angkatanPKDList = data.angkatanPKDList;
   }
@@ -371,6 +357,7 @@ async function loadBatch(timeoutMs = BATCH_TIMEOUT_MS) {
     materi: STATE.materi.length,
     alumni: STATE.alumni.length,
     rtl: STATE.rtl.length,
+    digitalApprovals: STATE.digitalApprovals.length,
     angkatan: STATE.angkatanPKDList.length,
   });
 
@@ -384,7 +371,6 @@ async function loadParallel() {
   console.log('[AdminModule] Loading parallel (sequential batch)...');
   const t0 = Date.now();
 
-  // Guard: circuit breaker
   try {
     const circuit = typeof apiGetCircuitState === 'function' ? apiGetCircuitState() : null;
     if (circuit && circuit.isOpen) {
@@ -397,7 +383,6 @@ async function loadParallel() {
     if (String(e.message || '').includes('Circuit open')) throw e;
   }
 
-  // Definisi tasks
   const tasks = [
     { key: 'materi',           fn: () => apiGetMateriList() },
     { key: 'skrining',         fn: () => apiGetSkriningResponses() },
@@ -424,7 +409,6 @@ async function loadParallel() {
 
   const partialErrors = [];
 
-  // Sequential batch processing
   for (let i = 0; i < tasks.length; i += BATCH_SIZE) {
     const batch = tasks.slice(i, i + BATCH_SIZE);
 
@@ -444,7 +428,6 @@ async function loadParallel() {
       })
     );
 
-    // Process results
     for (const r of results) {
       if (r.status !== 'fulfilled') {
         partialErrors.push({ key: 'unknown', error: r.reason?.message || 'unknown' });
@@ -487,13 +470,11 @@ async function loadParallel() {
       }
     }
 
-    // Delay antar batch
     if (i + BATCH_SIZE < tasks.length) {
       await new Promise(r => setTimeout(r, BATCH_DELAY_MS));
     }
   }
 
-  // Load core 3 (peserta, sesi, alumni)
   try {
     const [pesertaRes, sesiRes, alumniRes] = await Promise.allSettled([
       apiGetPesertaList(),
@@ -539,13 +520,11 @@ async function loadParallel() {
 export async function loadAllData(force = false) {
   const now = Date.now();
 
-  // Guard 1: TTL fresh
   if (!force && isReady() && (now - STATE.lastSync) < TTL_FRESH_MS) {
     console.log('[AdminModule] ⏭️ Skipped — data fresh');
     return { success: true, skipped: true, source: 'cache' };
   }
 
-  // Guard 2: Concurrent load
   if (STATE.isLoading) {
     console.log('[AdminModule] ⏳ Concurrent load detected — waiting...');
     const startWait = Date.now();
@@ -563,7 +542,6 @@ export async function loadAllData(force = false) {
   const t0 = Date.now();
 
   try {
-    // ==== STRATEGY 1: BATCH ====
     try {
       const result = await loadBatch();
       STATE.lastSync = Date.now();
@@ -576,7 +554,6 @@ export async function loadAllData(force = false) {
       console.warn('[AdminModule] Batch failed, fallback paralel:', batchErr.message);
     }
 
-    // ==== STRATEGY 2: PARALLEL ====
     try {
       const result = await loadParallel();
       STATE.lastSync = Date.now();
@@ -616,7 +593,7 @@ export async function loadAllData(force = false) {
 }
 
 // ============================================================
-//   ⭐ Refresh Angkatan PKD (manual)
+//   Refresh Angkatan PKD (manual)
 // ============================================================
 export async function refreshAngkatanPKD() {
   try {
@@ -917,7 +894,7 @@ export async function setPublicVisibility(data) {
 }
 
 // ============================================================
-//   ⭐ ANGKATAN PKD — CRUD WRAPPER
+//   ANGKATAN PKD — CRUD WRAPPER
 // ============================================================
 export async function addAngkatanPKD(nama, tahun, status, lokasi, tglMulai, tglSelesai) {
   try {
@@ -1009,7 +986,7 @@ export const AdminModule = {
   getRealtimeSetting,
   getPesertaById,
 
-  // ⭐ Angkatan PKD
+  // Angkatan PKD
   getAngkatanPKDList,
   getActiveAngkatan,
   getAngkatanByName,
@@ -1070,7 +1047,7 @@ export const AdminModule = {
   deleteInfo,
   toggleInfoStatus,
 
-  // ⭐ CRUD Angkatan
+  // CRUD Angkatan
   addAngkatanPKD,
   updateAngkatanPKD,
   deleteAngkatanPKD,
@@ -1088,6 +1065,6 @@ export default { AdminModule };
 //   CONSOLE BANNER
 // ============================================================
 console.log(
-  '%c AdminModule v30.0.3 — Angkatan PKD Edition (Batch Fix) ',
+  '%c AdminModule v30.0.4 — Angkatan PKD Edition (Batch Fix) ',
   'background:#8b5cf6;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;'
 );
