@@ -1,6 +1,13 @@
 // ============================================================
-// VIEW: tanda-tangan.js — v47.0.0 FINAL ABSOLUTE
-// Filter PKD Rekap | Modal QR Lengkap | Anti-Stuck | Robust Timeout
+// VIEW: tanda-tangan.js — v48.0.0 FULL FIX EDITION
+// ============================================================
+// ✅ Fix Timeout AddBulkToSignatureQueue & Queue (selaras api.js)
+// ✅ Fix Dual Format TTD (Base64 v30 & Drive ID legacy)
+// ✅ Fix Grouping Nama Peserta Case-Insensitive (anti-duplikat baris)
+// ✅ Fix Tombol "Buka Halaman" & "Salin Link" per Role
+// ✅ Fix "Pilih Semua" mengikuti filter Lokasi/Pencarian aktif
+// ✅ Fix Binding Tombol Modal Hapus & Download QR (static/dynamic)
+// ✅ Fix Enter-to-Save Password Role & Anti-Double Submit
 // ============================================================
 
 import {
@@ -22,21 +29,22 @@ const ROLE_ORDER = ['ketua_pc', 'sekretaris', 'instruktur'];
 const ROLE_INPUT_MAP = { ketua_pc: 'passKetua', sekretaris: 'passSekretaris', instruktur: 'passInstruktur' };
 const ROLE_STATUS_MAP = { ketua_pc: 'statusKetua', sekretaris: 'statusSekretaris', instruktur: 'statusInstruktur' };
 
-const QUEUE_TIMEOUT_MS = 8000;
+const QUEUE_TIMEOUT_MS = 26000;
+const BULK_QUEUE_TIMEOUT_MS = 46000;
+const PASSWORD_TIMEOUT_MS = 15000;
 const QUEUE_MAX_RETRY = 3;
 
 // ============================================================
-//   UTILITY: withTimeout — clear timer di finally (no memory leak)
+//   UTILITY HELPERS
 // ============================================================
 function withTimeout(promise, ms, label = 'API') {
   let timeoutId = null;
   const timeoutPromise = new Promise((_, reject) => {
     timeoutId = setTimeout(() => reject(new Error(`Timeout ${label} after ${ms}ms`)), ms);
   });
-  return Promise.race([promise, timeoutPromise])
-    .finally(() => {
-      if (timeoutId) clearTimeout(timeoutId);
-    });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timeoutId) clearTimeout(timeoutId);
+  });
 }
 
 function normalizeKey(s) {
@@ -51,8 +59,30 @@ function safeFileName(s) {
   return String(s || 'peserta').replace(/[^a-zA-Z0-9_\-\s]/g, '_').replace(/\s+/g, '_');
 }
 
+function copyTextToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text);
+  }
+  return new Promise((resolve, reject) => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (ok) resolve();
+      else reject(new Error('Copy gagal'));
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
 // ============================================================
-//   AUTO-INJECT DOM (MODAL & FILTER) — fallback jika HTML tidak lengkap
+//   AUTO-INJECT DOM (MODAL & FILTER) — fallback jika HTML belum ada
 // ============================================================
 const MODAL_QR_HTML = `
 <div class="modal fade" id="qrModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="qrModalLabel" aria-hidden="true" data-dynamic="true">
@@ -62,7 +92,7 @@ const MODAL_QR_HTML = `
         <h5 class="modal-title" id="qrModalLabel">
           <i class="bi bi-qr-code me-2"></i>QR Tanda Tangan Digital — <span id="qrPesertaNama">—</span>
         </h5>
-        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
       </div>
       <div class="modal-body p-4">
         <div class="mb-3">
@@ -133,7 +163,7 @@ const MODAL_DELETE_HTML = `
     <div class="modal-content border-0 shadow-lg">
       <div class="modal-header bg-danger text-white border-0 rounded-top-4">
         <h5 class="modal-title"><i class="bi bi-exclamation-triangle me-2"></i>Konfirmasi Hapus</h5>
-        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
       </div>
       <div class="modal-body p-4">
         <p>Apakah Anda yakin ingin menghapus <strong>seluruh tanda tangan digital</strong> untuk peserta:</p>
@@ -149,26 +179,18 @@ const MODAL_DELETE_HTML = `
 `;
 
 function ensureDOM() {
-  // 1. Inject Modal QR jika hilang
   if (!document.getElementById('qrModal')) {
-    console.log('[DOM Injection] Membuat Modal QR...');
     const wrapper = document.createElement('div');
     wrapper.innerHTML = MODAL_QR_HTML.trim();
     document.body.appendChild(wrapper.firstElementChild);
-    const dlBtn = document.getElementById('downloadQrSertifikatBtn');
-    if (dlBtn) dlBtn.onclick = downloadQRSertifikat;
   }
 
-  // 2. Inject Modal Hapus jika hilang
   if (!document.getElementById('deleteConfirmModal')) {
     const wrapper = document.createElement('div');
     wrapper.innerHTML = MODAL_DELETE_HTML.trim();
     document.body.appendChild(wrapper.firstElementChild);
-    const delBtn = document.getElementById('confirmDeleteBtn');
-    if (delBtn) delBtn.onclick = executeDelete;
   }
 
-  // 3. Inject Filter PKD di Rekap jika hilang
   if (!document.getElementById('filterRekapPkd')) {
     const table = document.getElementById('signatureTable');
     if (table) {
@@ -188,12 +210,43 @@ function ensureDOM() {
 }
 
 // ============================================================
-//   HELPER FUNCTIONS
+//   HELPER: PARSE & GROUP APPROVALS (Mendukung Base64 v30 & Drive ID)
 // ============================================================
+function parseApprovalRow(row, role) {
+  const rawNama = String(row.nama || row.signer_name || '').trim();
+  const rawDriveId = String(row.driveId || row.file_id || '').trim();
+  const rawKegunaan = String(row.kegunaan || '').trim();
+  const timestamp = row.timestamp || row.approved_at || '';
+
+  // Format v30: nama berisi "data:image/png;base64,...", nama penanda tangan di kegunaan setelah " | "
+  if (rawNama.startsWith('data:image/')) {
+    const parts = rawKegunaan.split(' | ');
+    const signerName = parts.length > 1
+      ? parts[parts.length - 1].trim()
+      : (row.signer_name || ROLE_LABELS[role] || '');
+    return {
+      hasTtd: true,
+      signerName,
+      imgSrc: rawNama,
+      driveId: '',
+      timestamp,
+    };
+  }
+
+  // Format legacy: driveId berisi Google Drive File ID, nama berisi nama penanda tangan
+  const isDriveId = rawDriveId.length > 10 && !/^\d+$/.test(rawDriveId);
+  return {
+    hasTtd: isDriveId,
+    signerName: rawNama,
+    imgSrc: isDriveId ? `https://drive.google.com/thumbnail?id=${rawDriveId}&sz=w150` : '',
+    driveId: isDriveId ? rawDriveId : '',
+    timestamp,
+  };
+}
+
 function groupApprovals(rawList, pesertaList = []) {
   const map = {};
 
-  // Map Lokasi PKD dari data peserta (indexed by id + nama)
   const lokasiById = {};
   const lokasiByName = {};
   (pesertaList || []).forEach(p => {
@@ -209,30 +262,34 @@ function groupApprovals(rawList, pesertaList = []) {
     const peserta = String(row.peserta_nama || row.nama_peserta || '').trim();
     if (!peserta) return;
 
-    const key = peserta.toLowerCase();
-    if (!map[peserta]) {
-      // Priority: peserta_id → nama
+    const key = normalizeKey(peserta);
+    if (!map[key]) {
+      const pid = String(row.peserta_id || (/^\d+$/.test(String(row.driveId || '')) ? row.driveId : '') || '').trim();
       let lokasi = '—';
-      if (row.peserta_id && lokasiById[String(row.peserta_id).trim()]) {
-        lokasi = lokasiById[String(row.peserta_id).trim()];
-      } else if (lokasiByName[normalizeKey(peserta)]) {
-        lokasi = lokasiByName[normalizeKey(peserta)];
+      if (pid && lokasiById[pid]) {
+        lokasi = lokasiById[pid];
+      } else if (lokasiByName[key]) {
+        lokasi = lokasiByName[key];
       }
 
-      map[peserta] = {
+      map[key] = {
         peserta_nama: peserta,
-        peserta_id: row.peserta_id || row.driveId || '',
+        peserta_id: pid,
         lokasi_pkd: lokasi,
-        ketua_pc_nama: '', ketua_pc_driveId: '', ketua_pc_timestamp: '',
-        sekretaris_nama: '', sekretaris_driveId: '', sekretaris_timestamp: '',
-        instruktur_nama: '', instruktur_driveId: '', instruktur_timestamp: '',
+        ketua_pc_hasTtd: false, ketua_pc_nama: '', ketua_pc_imgSrc: '', ketua_pc_driveId: '', ketua_pc_timestamp: '',
+        sekretaris_hasTtd: false, sekretaris_nama: '', sekretaris_imgSrc: '', sekretaris_driveId: '', sekretaris_timestamp: '',
+        instruktur_hasTtd: false, instruktur_nama: '', instruktur_imgSrc: '', instruktur_driveId: '', instruktur_timestamp: '',
       };
     }
+
     const role = String(row.role || '').toLowerCase().trim();
     if (ROLE_ORDER.includes(role)) {
-      map[peserta][`${role}_nama`] = row.nama || row.signer_name || '';
-      map[peserta][`${role}_driveId`] = row.driveId || row.file_id || '';
-      map[peserta][`${role}_timestamp`] = row.timestamp || row.approved_at || '';
+      const parsed = parseApprovalRow(row, role);
+      map[key][`${role}_hasTtd`] = parsed.hasTtd;
+      map[key][`${role}_nama`] = parsed.signerName;
+      map[key][`${role}_imgSrc`] = parsed.imgSrc;
+      map[key][`${role}_driveId`] = parsed.driveId;
+      map[key][`${role}_timestamp`] = parsed.timestamp;
     }
   });
 
@@ -240,16 +297,19 @@ function groupApprovals(rawList, pesertaList = []) {
 }
 
 function isCompleteTtd(g) {
-  return !!(g.ketua_pc_driveId && g.sekretaris_driveId && g.instruktur_driveId);
+  return !!(g && g.ketua_pc_hasTtd && g.sekretaris_hasTtd && g.instruktur_hasTtd);
 }
 
-function renderTTDColumn(nama, driveId, timestamp) {
-  if (!driveId) return '<span class="text-muted small">—</span>';
-  const thumbUrl = `https://drive.google.com/thumbnail?id=${driveId}&sz=w150`;
+function renderTTDColumn(hasTtd, nama, imgSrc, driveId, timestamp) {
+  if (!hasTtd || !imgSrc) return '<span class="text-muted small">—</span>';
+  const previewAttr = driveId
+    ? `data-preview-ttd="${escapeHtml(driveId)}"`
+    : `data-preview-base64="${escapeHtml(imgSrc)}"`;
+
   return `
     <div class="d-flex flex-column align-items-center">
-      <img src="${thumbUrl}" class="border rounded mb-1" style="max-height:40px;max-width:100px;object-fit:contain;background:#fff;padding:2px;cursor:zoom-in;" data-preview-ttd="${escapeHtml(driveId)}" onerror="this.style.display='none'">
-      <span class="small text-muted text-truncate" style="max-width:100px;">${escapeHtml(nama)}</span>
+      <img src="${escapeHtml(imgSrc)}" class="border rounded mb-1" style="max-height:40px;max-width:100px;object-fit:contain;background:#fff;padding:2px;cursor:zoom-in;" ${previewAttr} onerror="this.style.display='none'">
+      <span class="small text-muted text-truncate" style="max-width:110px;">${escapeHtml(nama || '-')}</span>
       <span class="text-muted" style="font-size:0.65rem;">${timestamp ? formatDateTimeID(timestamp) : ''}</span>
     </div>`;
 }
@@ -259,12 +319,18 @@ function renderTTDColumn(nama, driveId, timestamp) {
 // ============================================================
 const ctx = createViewContext(
   {
-    grouped: [], searchQuery: '', rekapPkdFilter: '', deleteTarget: null,
-    queueList: [], candidateList: [],
+    grouped: [],
+    searchQuery: '',
+    rekapPkdFilter: '',
+    deleteTarget: null,
+    queueList: [],
+    candidateList: [],
     selectedQueueCandidateIds: new Set(),
-    qrRoleCanvases: {}, qrSertifikatCanvas: null,
-    retryCount: 0, pollingTimer: null,
-    searchDebounceTimer: null,
+    qrRoleCanvases: {},
+    qrSertifikatCanvas: null,
+    retryCount: 0,
+    pollingTimer: null,
+    isLoadingQueue: false,
   },
   {
     watchTypes: ['all', 'ttd'],
@@ -274,7 +340,7 @@ const ctx = createViewContext(
         ctx.state.retryCount = 0;
         loadSignatureQueue();
       }
-    }
+    },
   }
 );
 
@@ -289,50 +355,57 @@ export async function mount() {
   ensureDOM();
 
   Object.assign(ctx.state, {
-    grouped: [], searchQuery: '', rekapPkdFilter: '', deleteTarget: null,
-    queueList: [], candidateList: [],
+    grouped: [],
+    searchQuery: '',
+    rekapPkdFilter: '',
+    deleteTarget: null,
+    queueList: [],
+    candidateList: [],
     selectedQueueCandidateIds: new Set(),
-    qrRoleCanvases: {}, qrSertifikatCanvas: null,
-    retryCount: 0, pollingTimer: null,
-    searchDebounceTimer: null,
+    qrRoleCanvases: {},
+    qrSertifikatCanvas: null,
+    retryCount: 0,
+    pollingTimer: null,
+    isLoadingQueue: false,
   });
 
-  // Render link sign cards
+  // Render kartu halaman tanda tangan per role (Buka Halaman + Salin Link)
   const signRow = getEl('signRoleCardsRow');
   if (signRow) {
     signRow.innerHTML = ROLE_ORDER.map((r, i) => {
       const colors = ['primary', 'warning', 'success'];
       const steps = ['Langkah 1 (Pertama)', 'Langkah 2', 'Langkah 3 (Terakhir)'];
+      const pageUrl = `${BASE_PATH}sign_${r}.html`;
       return `
       <div class="col-md-4">
-        <div class="border rounded-4 p-3 h-100 bg-white">
-          <div class="d-flex justify-content-between mb-2">
-            <span class="badge bg-${colors[i]} ${i===1?'text-dark':''}">${steps[i]}</span>
-            <span class="text-muted small">${ROLE_LABELS[r]}</span>
+        <div class="border rounded-4 p-3 h-100 bg-white d-flex flex-column justify-content-between">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <span class="badge bg-${colors[i]} ${i === 1 ? 'text-dark' : ''}">${steps[i]}</span>
+            <span class="fw-semibold small text-dark">${ROLE_LABELS[r]}</span>
           </div>
-          <button class="btn btn-outline-${colors[i]} w-100 rounded-pill mt-2" data-copy-role="${r}">
-            <i class="bi bi-box-arrow-up-right me-1"></i> Buka Halaman
-          </button>
+          <div class="d-flex gap-2">
+            <a href="${escapeHtml(pageUrl)}" target="_blank" rel="noopener" class="btn btn-${colors[i]} ${i === 1 ? 'text-dark' : ''} flex-grow-1 rounded-pill btn-sm">
+              <i class="bi bi-box-arrow-up-right me-1"></i> Buka Halaman
+            </a>
+            <button type="button" class="btn btn-outline-secondary rounded-pill btn-sm px-3" data-copy-role="${r}" title="Salin Link">
+              <i class="bi bi-clipboard"></i>
+            </button>
+          </div>
         </div>
       </div>`;
     }).join('');
   }
 
-  // Initial render from cache
-  const cachedApprovals = AdminModule.getDigitalApprovals() || [];
-  const pesertaList = AdminModule.getPesertaList() || [];
-  ctx.state.grouped = groupApprovals(cachedApprovals, pesertaList);
+  // Render awal dari cache
+  refreshFromCache();
 
-  populateRekapPkdFilter(ctx.state.grouped);
-  renderTable();
-
-  // Bind events
+  // Bind semua event
   bindEvents();
 
-  // Subscribe
+  // Subscribe data real-time / cache
   await ctx.subscribeToData();
 
-  // Load queue + password status
+  // Muat antrean & status password
   loadSignatureQueue();
   loadPasswordStatus();
 
@@ -345,24 +418,21 @@ export async function mount() {
 export function unmount() {
   if (!ctx.mounted) return;
   ctx.mounted = false;
+  ctx.saving = false;
+
   if (ctx.state.pollingTimer) {
     clearTimeout(ctx.state.pollingTimer);
     ctx.state.pollingTimer = null;
   }
-  if (ctx.state.searchDebounceTimer) {
-    clearTimeout(ctx.state.searchDebounceTimer);
-    ctx.state.searchDebounceTimer = null;
-  }
+
   ctx.cleanup();
   cleanupBootstrapArtifacts();
 
-  // Hapus modal dinamis jika kita yang membuatnya
   const qrM = document.getElementById('qrModal');
   if (qrM && qrM.getAttribute('data-dynamic') === 'true') qrM.remove();
   const delM = document.getElementById('deleteConfirmModal');
   if (delM && delM.getAttribute('data-dynamic') === 'true') delM.remove();
 
-  // Bersihkan modal backdrop (safety)
   document.querySelectorAll('.modal-backdrop').forEach(el => el.remove());
   document.body.classList.remove('modal-open');
 }
@@ -395,52 +465,57 @@ function populateRekapPkdFilter(grouped) {
       `<option value="${escapeHtml(loc)}">${escapeHtml(loc)}</option>`
     ).join('');
 
-  if (lokasiSet.has(currentVal)) selectEl.value = currentVal;
+  if (lokasiSet.has(currentVal)) {
+    selectEl.value = currentVal;
+  } else {
+    selectEl.value = '';
+    ctx.state.rekapPkdFilter = '';
+  }
 }
 
 // ============================================================
 //   EVENT BINDING
 // ============================================================
 function bindEvents() {
-  // Search table
+  // Search tabel rekap
   ctx.on(getEl('searchInput'), 'input', debounce(e => {
     ctx.state.searchQuery = e.target.value;
     renderTable();
   }, SEARCH_DEBOUNCE));
 
   // Filter rekap PKD
-  ctx.on(getEl('filterRekapPkd'), 'change', (e) => {
+  ctx.on(getEl('filterRekapPkd'), 'change', e => {
     ctx.state.rekapPkdFilter = e.target.value;
     renderTable();
   });
 
-  // Refresh
+  // Refresh semua data
   ctx.on(getEl('refreshBtn'), 'click', handleRefresh);
 
-  // Queue controls
+  // Kontrol Queue
   ctx.on(getEl('adminClearQueueBtn'), 'click', handleClearQueue);
   ctx.on(getEl('adminSelectAllCandidatesBtn'), 'click', handleSelectAllCandidates);
-  ctx.on(getEl('adminRefreshQueueBtn'), 'click', (e) => {
+  ctx.on(getEl('adminRefreshQueueBtn'), 'click', e => {
     const restore = setBtnLoading(e.currentTarget, true);
     ctx.state.retryCount = 0;
-    loadSignatureQueue().finally(restore);
+    loadSignatureQueue(true).finally(restore);
   });
   ctx.on(getEl('adminAddSelectedToQueueBtn'), 'click', handleAddSelectedToQueue);
 
-  // Search candidates (with debounce cancel)
+  // Search kandidat
   ctx.on(getEl('adminQueueSearchInput'), 'input', debounce(e => {
     renderAdminCandidateList(e.target.value.toLowerCase());
   }, SEARCH_DEBOUNCE));
 
-  // Filter lokasi
-  ctx.on(getEl('adminQueueLokasiFilter'), 'change', (e) => {
+  // Filter lokasi kandidat
+  ctx.on(getEl('adminQueueLokasiFilter'), 'change', e => {
     const val = e.target.value;
     const selectBtn = getEl('adminSelectByLokasiBtn');
     if (selectBtn) selectBtn.disabled = !val;
     renderAdminCandidateList(getEl('adminQueueSearchInput')?.value.toLowerCase() || '');
   });
 
-  // Select by lokasi
+  // Pilih semua berdasarkan Lokasi PKD
   ctx.on(getEl('adminSelectByLokasiBtn'), 'click', () => {
     const lokasi = getEl('adminQueueLokasiFilter')?.value;
     if (!lokasi) return;
@@ -452,10 +527,10 @@ function bindEvents() {
       }
     });
     renderAdminCandidateList(getEl('adminQueueSearchInput')?.value.toLowerCase() || '');
-    showToast(`${count} peserta dipilih`, 'success');
+    showToast(`${count} peserta dari ${lokasi} dipilih`, 'success');
   });
 
-  // Candidate checkbox
+  // Checkbox kandidat
   ctx.on(getEl('adminCandidateList'), 'change', e => {
     const cb = e.target.closest('.queue-candidate-checkbox');
     if (!cb) return;
@@ -464,90 +539,134 @@ function bindEvents() {
     updateAdminSelectedCount();
   });
 
-  // Queue list — remove button
+  // Hapus 1 peserta dari Queue
   ctx.on(getEl('adminQueueList'), 'click', async e => {
     const btn = e.target.closest('[data-remove-queue]');
     if (!btn) return;
     const nama = btn.dataset.removeQueue;
     if (!confirm(`Hapus "${nama}" dari queue?`)) return;
+    btn.disabled = true;
     try {
-      const res = await removeFromSignatureQueue(nama);
+      const res = await withTimeout(removeFromSignatureQueue(nama), QUEUE_TIMEOUT_MS, 'RemoveQueue');
       if (res && res.success) {
         showToast(`"${nama}" dihapus dari queue`, 'success');
-        loadSignatureQueue();
+        ctx.state.retryCount = 0;
+        await loadSignatureQueue(true);
       } else {
-        showToast(`❌ ${res?.error || 'Gagal hapus'}`, 'error');
+        showToast(`❌ ${res?.error || 'Gagal hapus dari queue'}`, 'error');
       }
     } catch (err) {
       showToast(`❌ ${err.message}`, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 
-  // Sign cards — copy link
+  // Salin link role
   ctx.on(getEl('signRoleCardsRow'), 'click', e => {
     const btn = e.target.closest('[data-copy-role]');
     if (!btn) return;
     const url = `${window.location.origin}${BASE_PATH}sign_${btn.dataset.copyRole}.html`;
-    navigator.clipboard.writeText(url).then(() => {
-      showToast('Link disalin', 'success');
+    copyTextToClipboard(url).then(() => {
+      showToast(`Link ${ROLE_LABELS[btn.dataset.copyRole] || ''} disalin`, 'success');
     }).catch(() => {
       showToast('Gagal menyalin link', 'warning');
     });
   });
 
+  // Tombol Modal (static maupun dynamic)
+  ctx.on(getEl('downloadQrSertifikatBtn'), 'click', downloadQRSertifikat);
+  ctx.on(getEl('confirmDeleteBtn'), 'click', executeDelete);
+
+  // Enter-to-save pada input password role
+  ROLE_ORDER.forEach(role => {
+    const inputEl = getEl(ROLE_INPUT_MAP[role]);
+    ctx.on(inputEl, 'keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const saveBtn = document.querySelector(`[data-save-role="${role}"]`);
+        if (saveBtn) savePassword(role, saveBtn);
+      }
+    });
+  });
+
   // Delegated document click
   ctx.on(document, 'click', e => {
-    // Aksi tombol di tabel (QR/delete)
-    const btn = e.target.closest('[data-action]');
-    if (btn) {
+    // Aksi tabel rekap (QR / Delete)
+    const actionBtn = e.target.closest('[data-action]');
+    if (actionBtn) {
       e.preventDefault();
-      const action = btn.dataset.action;
-      const nama = btn.dataset.nama;
+      const action = actionBtn.dataset.action;
+      const nama = actionBtn.dataset.nama;
       if (action === 'qr') showQRGroup(nama);
       else if (action === 'delete') confirmDelete(nama);
       return;
     }
 
-    // Preview TTD image
-    const img = e.target.closest('[data-preview-ttd]');
-    if (img) {
-      window.open(`https://drive.google.com/file/d/${img.dataset.previewTtd}/view`, '_blank');
+    // Preview gambar TTD Drive ID
+    const imgDrive = e.target.closest('[data-preview-ttd]');
+    if (imgDrive) {
+      window.open(`https://drive.google.com/file/d/${imgDrive.dataset.previewTtd}/view`, '_blank', 'noopener');
       return;
     }
 
-    // Toggle password visibility
+    // Preview gambar TTD Base64
+    const imgBase64 = e.target.closest('[data-preview-base64]');
+    if (imgBase64) {
+      const win = window.open('', '_blank', 'noopener');
+      if (win) {
+        win.document.write(`<html><head><title>Preview TTD</title></head><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f8fafc;"><img src="${imgBase64.dataset.previewBase64}" style="max-width:90%;max-height:90vh;border:1px solid #cbd5e1;background:#fff;padding:16px;border-radius:12px;"></body></html>`);
+        win.document.close();
+      }
+      return;
+    }
+
+    // Toggle lihat/sembunyikan password
     const toggleBtn = e.target.closest('[data-toggle-pass]');
     if (toggleBtn) {
       const input = getEl(toggleBtn.dataset.togglePass);
       if (input) {
         input.type = input.type === 'password' ? 'text' : 'password';
-        toggleBtn.querySelector('i').className = input.type === 'password' ? 'bi bi-eye' : 'bi bi-eye-slash';
+        const icon = toggleBtn.querySelector('i');
+        if (icon) icon.className = input.type === 'password' ? 'bi bi-eye' : 'bi bi-eye-slash';
       }
       return;
     }
 
-    // Save password
+    // Simpan password role
     const saveBtn = e.target.closest('[data-save-role]');
     if (saveBtn) {
       savePassword(saveBtn.dataset.saveRole, saveBtn);
       return;
     }
+
+    // Fallback dismiss modal jika Bootstrap JS gagal
+    const dismissBtn = e.target.closest('[data-bs-dismiss="modal"]');
+    if (dismissBtn && (typeof bootstrap === 'undefined' || !bootstrap.Modal)) {
+      const modalEl = dismissBtn.closest('.modal');
+      if (modalEl) hideModalSafe(modalEl);
+    }
   });
 }
 
 // ============================================================
-//   LOAD SIGNATURE QUEUE — ROBUST (8s timeout + retry 3x + error)
+//   LOAD SIGNATURE QUEUE
 // ============================================================
-async function loadSignatureQueue() {
+async function loadSignatureQueue(force = false) {
   const el = getEl('adminCandidateList');
   if (!el) return;
+
+  if (ctx.state.isLoadingQueue && !force) return;
+  ctx.state.isLoadingQueue = true;
 
   if (ctx.state.pollingTimer) {
     clearTimeout(ctx.state.pollingTimer);
     ctx.state.pollingTimer = null;
   }
 
-  el.innerHTML = '<div class="col-12 text-center py-3 text-muted fw-bold"><i class="bi bi-hourglass-split me-2"></i>Menunggu data dari server...</div>';
+  if (ctx.state.queueList.length === 0 && ctx.state.candidateList.length === 0) {
+    el.innerHTML = '<div class="col-12 text-center py-3 text-muted fw-bold"><i class="bi bi-hourglass-split me-2"></i>Memuat antrean dari server...</div>';
+  }
 
   let queueData = [];
   let apiSuccess = false;
@@ -564,86 +683,85 @@ async function loadSignatureQueue() {
   } catch (e) {
     apiError = e.message || 'Timeout';
     console.warn('[TandaTanganView] API Antrean gagal:', apiError);
+  } finally {
+    ctx.state.isLoadingQueue = false;
   }
 
-  // ⭐ RETRY dengan backoff jika gagal
+  if (!ctx.mounted) return;
+
   if (!apiSuccess) {
     if (ctx.state.retryCount < QUEUE_MAX_RETRY) {
       ctx.state.retryCount++;
-      const retryMsg = `Gagal memuat antrean (${ctx.state.retryCount}/${QUEUE_MAX_RETRY}). Mencoba lagi...`;
-      el.innerHTML = `<div class="col-12 text-center py-3 text-warning fw-bold"><i class="bi bi-arrow-repeat me-2"></i>${retryMsg}</div>`;
-      console.log(`[TandaTanganView] Retry ${ctx.state.retryCount}/${QUEUE_MAX_RETRY}...`);
-      if (ctx.mounted) {
-        ctx.state.pollingTimer = setTimeout(loadSignatureQueue, 1500);
-      }
+      el.innerHTML = `<div class="col-12 text-center py-3 text-warning fw-bold"><i class="bi bi-arrow-repeat me-2"></i>Gagal memuat antrean (${ctx.state.retryCount}/${QUEUE_MAX_RETRY}). Mencoba lagi...</div>`;
+      ctx.state.pollingTimer = setTimeout(() => loadSignatureQueue(true), 1500);
       return;
     }
 
-    // Retry habis — tampilkan error
-    const errMsg = apiError || 'Server tidak merespons';
     el.innerHTML = `
       <div class="col-12 text-center py-4 text-danger">
         <i class="bi bi-exclamation-triangle fs-3 d-block mb-2"></i>
         <div class="fw-bold">Gagal memuat antrean</div>
-        <div class="small text-muted mb-2">${escapeHtml(errMsg)}</div>
-        <button class="btn btn-sm btn-outline-primary rounded-pill" onclick="location.reload()">
-          <i class="bi bi-arrow-clockwise me-1"></i>Refresh Halaman
+        <div class="small text-muted mb-2">${escapeHtml(apiError || 'Server tidak merespons')}</div>
+        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" id="retryQueueInlineBtn">
+          <i class="bi bi-arrow-clockwise me-1"></i>Coba Lagi
         </button>
       </div>`;
+    getEl('retryQueueInlineBtn')?.addEventListener('click', () => {
+      ctx.state.retryCount = 0;
+      loadSignatureQueue(true);
+    }, { once: true });
+
     if (getEl('adminQueueList')) {
       getEl('adminQueueList').innerHTML = '<div class="alert alert-warning small mb-0"><i class="bi bi-exclamation-triangle me-1"></i>Gagal memuat antrean. Klik "Segarkan Antrean".</div>';
     }
     return;
   }
 
-  // Berhasil — reset retry
   ctx.state.retryCount = 0;
   ctx.state.queueList = queueData;
 
   const queueSet = new Set(queueData.map(q => normalizeKey(q.peserta_nama)));
   const peserta = AdminModule.getPesertaList() || [];
 
-  // Jika peserta belum ada (cold start), retry
   if (peserta.length === 0) {
-    if (ctx.state.retryCount >= 20) {
-      el.innerHTML = '<div class="col-12 text-center text-danger py-3 fw-bold"><i class="bi bi-exclamation-triangle me-1"></i>Data peserta belum tersedia.</div>';
-      return;
-    }
-    ctx.state.retryCount++;
-    if (ctx.mounted) {
-      ctx.state.pollingTimer = setTimeout(loadSignatureQueue, 1000);
-    }
+    el.innerHTML = '<div class="col-12 text-center text-muted py-3"><i class="bi bi-hourglass-split me-1"></i>Menunggu data peserta...</div>';
     return;
   }
 
-  // ⭐ Filter candidates — hanya yang BELUM di queue
   const candidates = peserta.filter(p => {
-    const st = String(p.status || '').toLowerCase();
-    if (st !== 'approved' && st !== 'active') return false;
+    const st = String(p.status || '').toLowerCase().trim();
+    if (st !== 'approved' && st !== 'active' && st !== '') return false;
     return !queueSet.has(normalizeKey(p.nama_lengkap));
+  });
+
+  // Bersihkan ID terpilih yang sudah masuk ke queue
+  const validCandidateIds = new Set(candidates.map(p => String(p.id)));
+  Array.from(ctx.state.selectedQueueCandidateIds).forEach(id => {
+    if (!validCandidateIds.has(id)) ctx.state.selectedQueueCandidateIds.delete(id);
   });
 
   ctx.state.candidateList = candidates;
 
-  if (candidates.length === 0) {
-    el.innerHTML = `<div class="col-12 text-center text-muted py-3"><i class="bi bi-check-circle-fill text-success me-2"></i>Semua peserta sudah ada di antrean atau TTD lengkap.</div>`;
-  } else {
-    el.innerHTML = candidates.map(p => `
-      <div class="col-md-6 col-lg-4">
-        <label class="d-flex align-items-center gap-2 p-2 border rounded bg-light" style="cursor:pointer;">
-          <input type="checkbox" class="form-check-input queue-candidate-checkbox" value="${escapeHtml(p.nama_lengkap)}" data-id="${p.id}" ${ctx.state.selectedQueueCandidateIds.has(String(p.id)) ? 'checked' : ''}>
-          <div style="min-width:0;flex:1;">
-            <div class="fw-semibold small text-truncate">${escapeHtml(p.nama_lengkap)}</div>
-            <div class="text-muted" style="font-size:0.7rem;">${escapeHtml(getPesertaLokasi(p) || '-')}</div>
-          </div>
-        </label>
-      </div>`).join('');
-  }
-
   populateAdminLokasiFilter(candidates);
+  renderAdminCandidateList(getEl('adminQueueSearchInput')?.value.toLowerCase() || '');
   renderAdminQueueList();
   updateAdminQueueCount();
   updateAdminSelectedCount();
+}
+
+function getFilteredCandidates(searchQuery = '') {
+  const lokasiFilter = (getEl('adminQueueLokasiFilter')?.value || '').toLowerCase();
+  let candidates = ctx.state.candidateList;
+
+  if (lokasiFilter) {
+    candidates = candidates.filter(p => getPesertaLokasi(p).toLowerCase() === lokasiFilter);
+  }
+  if (searchQuery) {
+    candidates = candidates.filter(p =>
+      String(p.nama_lengkap || '').toLowerCase().includes(searchQuery)
+    );
+  }
+  return candidates;
 }
 
 function populateAdminLokasiFilter(candidates) {
@@ -664,7 +782,6 @@ function populateAdminLokasiFilter(candidates) {
 
   if (lokasiSet.has(currentVal)) selectEl.value = currentVal;
 
-  // Update select-by-lokasi button state
   const btn = getEl('adminSelectByLokasiBtn');
   if (btn) btn.disabled = !selectEl.value;
 }
@@ -679,9 +796,9 @@ function renderAdminQueueList() {
   }
 
   el.innerHTML = `<div class="d-flex flex-wrap gap-2">` + ctx.state.queueList.map(q => `
-    <span class="badge bg-primary-subtle text-primary p-2" style="font-size:0.75rem;">
+    <span class="badge bg-primary-subtle text-primary p-2 d-inline-flex align-items-center" style="font-size:0.75rem;">
       ${escapeHtml(q.peserta_nama)}
-      <button class="btn-close ms-1" style="font-size:0.5rem;" data-remove-queue="${escapeHtml(q.peserta_nama)}" aria-label="Hapus"></button>
+      <button type="button" class="btn-close ms-2" style="font-size:0.5rem;" data-remove-queue="${escapeHtml(q.peserta_nama)}" aria-label="Hapus"></button>
     </span>`).join('') + `</div>`;
 }
 
@@ -690,22 +807,18 @@ function renderAdminCandidateList(searchQuery = '') {
   const countEl = getEl('adminCandidateCount');
   if (!el) return;
 
-  const lokasiFilter = (getEl('adminQueueLokasiFilter')?.value || '').toLowerCase();
-  let candidates = ctx.state.candidateList;
-
-  if (lokasiFilter) {
-    candidates = candidates.filter(p => getPesertaLokasi(p).toLowerCase() === lokasiFilter);
-  }
-  if (searchQuery) {
-    candidates = candidates.filter(p =>
-      String(p.nama_lengkap || '').toLowerCase().includes(searchQuery)
-    );
-  }
-
+  const candidates = getFilteredCandidates(searchQuery);
   if (countEl) countEl.textContent = candidates.length;
 
+  if (ctx.state.candidateList.length === 0) {
+    el.innerHTML = `<div class="col-12 text-center text-muted py-3"><i class="bi bi-check-circle-fill text-success me-2"></i>Semua peserta sudah ada di antrean atau TTD lengkap.</div>`;
+    updateAdminSelectedCount();
+    return;
+  }
+
   if (candidates.length === 0) {
-    el.innerHTML = `<div class="col-12"><div class="alert alert-success small mb-0"><i class="bi bi-check-circle me-1"></i>Tidak ada kandidat tersedia pada filter ini.</div></div>`;
+    el.innerHTML = `<div class="col-12"><div class="alert alert-secondary small mb-0"><i class="bi bi-search me-1"></i>Tidak ada kandidat tersedia pada filter ini.</div></div>`;
+    updateAdminSelectedCount();
     return;
   }
 
@@ -715,7 +828,7 @@ function renderAdminCandidateList(searchQuery = '') {
         <input type="checkbox" class="form-check-input queue-candidate-checkbox" value="${escapeHtml(p.nama_lengkap)}" data-id="${p.id}" ${ctx.state.selectedQueueCandidateIds.has(String(p.id)) ? 'checked' : ''}>
         <div style="min-width:0;flex:1;">
           <div class="fw-semibold small text-truncate">${escapeHtml(p.nama_lengkap)}</div>
-          <div class="text-muted" style="font-size:0.7rem;">${escapeHtml(getPesertaLokasi(p) || '-')}</div>
+          <div class="text-muted text-truncate" style="font-size:0.7rem;">${escapeHtml(getPesertaLokasi(p) || '-')}</div>
         </div>
       </label>
     </div>`).join('');
@@ -739,9 +852,11 @@ function updateAdminSelectedCount() {
 }
 
 // ============================================================
-//   HANDLER: ADD SELECTED TO QUEUE — ROBUST
+//   HANDLER: ADD SELECTED TO QUEUE
 // ============================================================
 async function handleAddSelectedToQueue(e) {
+  if (ctx.saving) return;
+
   const items = Array.from(ctx.state.selectedQueueCandidateIds).map(id => {
     const p = ctx.state.candidateList.find(x => String(x.id) === String(id));
     return p ? { peserta_nama: p.nama_lengkap, peserta_id: String(id) } : null;
@@ -752,26 +867,24 @@ async function handleAddSelectedToQueue(e) {
     return;
   }
 
+  ctx.saving = true;
   const restore = setBtnLoading(e.currentTarget, true);
 
   try {
     const res = await withTimeout(
       addBulkToSignatureQueue(items, 'admin'),
-      15000,
+      BULK_QUEUE_TIMEOUT_MS,
       'AddBulkToSignatureQueue'
     );
 
-    // ⭐ Handle response dengan akurat
     if (res && res.success) {
       const data = res.data || res;
       const added = Number(data.added || 0);
       const skipped = Number(data.skipped || 0);
       const notFound = Array.isArray(data.notFound) ? data.notFound.length : 0;
 
-      // Clear selection
       ctx.state.selectedQueueCandidateIds.clear();
 
-      // Toast akurat
       if (added > 0) {
         let msg = `✅ ${added} peserta ditambahkan`;
         if (skipped > 0) msg += ` (${skipped} sudah ada)`;
@@ -785,20 +898,22 @@ async function handleAddSelectedToQueue(e) {
         showToast(`⚠️ Tidak ada peserta ditambahkan`, 'warning');
       }
 
-      if (notFound > 0) {
-        console.warn('[AddQueue] Tidak ditemukan:', data.notFound);
-      }
-
-      // Reload queue (fresh data)
       ctx.state.retryCount = 0;
-      await loadSignatureQueue();
+      await loadSignatureQueue(true);
     } else {
       showToast(`❌ ${res?.error || 'Gagal menambahkan ke antrean'}`, 'error');
+      if (res?._errorType === 'timeout') {
+        ctx.state.retryCount = 0;
+        await loadSignatureQueue(true);
+      }
     }
   } catch (err) {
     console.error('[AddQueue] Error:', err);
-    showToast(`❌ ${err.message || 'Timeout. Coba lagi.'}`, 'error');
+    showToast(`❌ ${err.message || 'Timeout. Memeriksa ulang antrean...'}`, 'error');
+    ctx.state.retryCount = 0;
+    await loadSignatureQueue(true);
   } finally {
+    ctx.saving = false;
     restore();
   }
 }
@@ -806,39 +921,57 @@ async function handleAddSelectedToQueue(e) {
 // ============================================================
 //   HANDLER: CLEAR QUEUE
 // ============================================================
-async function handleClearQueue() {
-  if (!ctx.state.queueList.length) return;
+async function handleClearQueue(e) {
+  if (ctx.saving || !ctx.state.queueList.length) return;
   if (!confirm(`Kosongkan seluruh antrian (${ctx.state.queueList.length} peserta)?`)) return;
 
+  ctx.saving = true;
+  const restore = setBtnLoading(e.currentTarget, true);
+
   try {
-    const res = await withTimeout(clearSignatureQueue(), 15000, 'ClearQueue');
+    const res = await withTimeout(clearSignatureQueue(), QUEUE_TIMEOUT_MS, 'ClearQueue');
     if (res && res.success) {
-      const removed = res.data?.removed || res.removed || 0;
+      const removed = res.data?.removed ?? res.removed ?? ctx.state.queueList.length;
       showToast(`✅ ${removed} peserta dihapus dari antrean`, 'success');
       ctx.state.retryCount = 0;
-      await loadSignatureQueue();
+      await loadSignatureQueue(true);
     } else {
       showToast(`❌ ${res?.error || 'Gagal kosongkan antrean'}`, 'error');
     }
   } catch (err) {
     console.error('[ClearQueue] Error:', err);
     showToast(`❌ ${err.message || 'Timeout'}`, 'error');
+  } finally {
+    ctx.saving = false;
+    restore();
   }
 }
 
 // ============================================================
-//   HANDLER: SELECT ALL CANDIDATES (toggle)
+//   HANDLER: SELECT ALL CANDIDATES (mengikuti filter aktif)
 // ============================================================
 function handleSelectAllCandidates() {
-  const all = ctx.state.candidateList.every(p =>
+  const searchQuery = getEl('adminQueueSearchInput')?.value.toLowerCase() || '';
+  const visibleCandidates = getFilteredCandidates(searchQuery);
+
+  if (visibleCandidates.length === 0) {
+    showToast('Tidak ada kandidat untuk dipilih', 'warning');
+    return;
+  }
+
+  const allVisibleSelected = visibleCandidates.every(p =>
     ctx.state.selectedQueueCandidateIds.has(String(p.id))
   );
-  ctx.state.selectedQueueCandidateIds.clear();
-  if (!all) {
-    ctx.state.candidateList.forEach(p => ctx.state.selectedQueueCandidateIds.add(String(p.id)));
+
+  if (allVisibleSelected) {
+    visibleCandidates.forEach(p => ctx.state.selectedQueueCandidateIds.delete(String(p.id)));
+    showToast('Pilihan pada daftar ini dihapus', 'info');
+  } else {
+    visibleCandidates.forEach(p => ctx.state.selectedQueueCandidateIds.add(String(p.id)));
+    showToast(`${visibleCandidates.length} peserta dipilih`, 'success');
   }
-  renderAdminCandidateList(getEl('adminQueueSearchInput')?.value.toLowerCase() || '');
-  showToast(all ? 'Semua pilihan dihapus' : `${ctx.state.candidateList.length} peserta dipilih`, 'success');
+
+  renderAdminCandidateList(searchQuery);
 }
 
 // ============================================================
@@ -859,7 +992,10 @@ function renderTable() {
 
     if (ctx.state.searchQuery) {
       const q = ctx.state.searchQuery.toLowerCase();
-      arr = arr.filter(g => String(g.peserta_nama).toLowerCase().includes(q));
+      arr = arr.filter(g =>
+        String(g.peserta_nama).toLowerCase().includes(q) ||
+        String(g.lokasi_pkd || '').toLowerCase().includes(q)
+      );
     }
 
     if (ctx.state.rekapPkdFilter) {
@@ -887,19 +1023,18 @@ function renderTable() {
           <strong>${escapeHtml(g.peserta_nama)}</strong>
           <div class="small text-muted mt-1"><i class="bi bi-geo-alt-fill me-1"></i>${escapeHtml(g.lokasi_pkd || '-')}</div>
         </td>
-        <td class="text-center">${renderTTDColumn(g.ketua_pc_nama, g.ketua_pc_driveId, g.ketua_pc_timestamp)}</td>
-        <td class="text-center">${renderTTDColumn(g.sekretaris_nama, g.sekretaris_driveId, g.sekretaris_timestamp)}</td>
-        <td class="text-center">${renderTTDColumn(g.instruktur_nama, g.instruktur_driveId, g.instruktur_timestamp)}</td>
+        <td class="text-center">${renderTTDColumn(g.ketua_pc_hasTtd, g.ketua_pc_nama, g.ketua_pc_imgSrc, g.ketua_pc_driveId, g.ketua_pc_timestamp)}</td>
+        <td class="text-center">${renderTTDColumn(g.sekretaris_hasTtd, g.sekretaris_nama, g.sekretaris_imgSrc, g.sekretaris_driveId, g.sekretaris_timestamp)}</td>
+        <td class="text-center">${renderTTDColumn(g.instruktur_hasTtd, g.instruktur_nama, g.instruktur_imgSrc, g.instruktur_driveId, g.instruktur_timestamp)}</td>
         <td class="text-center">${statusBadge}</td>
         <td class="text-center">
-          <button class="btn btn-sm btn-outline-info me-1" data-action="qr" data-nama="${escapeHtml(g.peserta_nama)}" title="QR TTD"><i class="bi bi-qr-code"></i></button>
-          <button class="btn btn-sm btn-outline-danger" data-action="delete" data-nama="${escapeHtml(g.peserta_nama)}" title="Hapus TTD"><i class="bi bi-trash"></i></button>
+          <button type="button" class="btn btn-sm btn-outline-info me-1" data-action="qr" data-nama="${escapeHtml(g.peserta_nama)}" title="QR TTD"><i class="bi bi-qr-code"></i></button>
+          <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete" data-nama="${escapeHtml(g.peserta_nama)}" title="Hapus TTD"><i class="bi bi-trash"></i></button>
         </td>
       </tr>`;
     }).join('');
 
     if (getEl('ttdParticipantCount')) getEl('ttdParticipantCount').textContent = arr.length;
-
   } catch (err) {
     console.error('[TandaTanganView] Gagal render tabel:', err);
   }
@@ -914,13 +1049,59 @@ async function handleRefresh(e) {
     await AdminModule.loadAllData(true);
     refreshFromCache();
     ctx.state.retryCount = 0;
-    await loadSignatureQueue();
-    showToast('Data di-refresh', 'success');
+    await Promise.all([loadSignatureQueue(true), loadPasswordStatus()]);
+    showToast('Data berhasil diperbarui', 'success');
   } catch (err) {
     showToast(`❌ ${err.message}`, 'error');
   } finally {
     restore();
   }
+}
+
+// ============================================================
+//   MODAL HELPERS (SAFE BOOTSTRAP + FALLBACK)
+// ============================================================
+function showModalSafe(modalEl) {
+  if (!modalEl) return;
+  try {
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+      const modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl, { backdrop: 'static', keyboard: false });
+      modal.show();
+      return;
+    }
+  } catch (e) {
+    console.warn('Bootstrap modal fallback:', e.message);
+  }
+
+  modalEl.style.display = 'block';
+  modalEl.style.backgroundColor = 'rgba(0,0,0,0.5)';
+  modalEl.style.zIndex = '99999';
+  modalEl.classList.add('show');
+  modalEl.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('modal-open');
+
+  if (!document.querySelector('.modal-backdrop')) {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop fade show';
+    backdrop.style.zIndex = '99998';
+    document.body.appendChild(backdrop);
+  }
+}
+
+function hideModalSafe(modalEl) {
+  if (!modalEl) return;
+  try {
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+      bootstrap.Modal.getInstance(modalEl)?.hide();
+      return;
+    }
+  } catch (e) { /* fallback */ }
+
+  modalEl.style.display = 'none';
+  modalEl.classList.remove('show');
+  modalEl.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('modal-open');
+  document.querySelectorAll('.modal-backdrop').forEach(el => el.remove());
 }
 
 // ============================================================
@@ -937,15 +1118,14 @@ function showQRGroup(pesertaNama) {
   const titleEl = getEl('qrPesertaNama');
   if (titleEl) titleEl.textContent = pesertaNama;
 
-  const grouped = ctx.state.grouped.find(g =>
-    String(g.peserta_nama).toLowerCase() === String(pesertaNama).toLowerCase()
-  );
+  const targetKey = normalizeKey(pesertaNama);
+  const grouped = ctx.state.grouped.find(g => normalizeKey(g.peserta_nama) === targetKey);
 
   const data = grouped || {
     peserta_nama: pesertaNama,
-    ketua_pc_nama: '-', ketua_pc_driveId: '', ketua_pc_timestamp: '',
-    sekretaris_nama: '-', sekretaris_driveId: '', sekretaris_timestamp: '',
-    instruktur_nama: '-', instruktur_driveId: '', instruktur_timestamp: '',
+    ketua_pc_hasTtd: false, ketua_pc_nama: '-', ketua_pc_driveId: '', ketua_pc_timestamp: '',
+    sekretaris_hasTtd: false, sekretaris_nama: '-', sekretaris_driveId: '', sekretaris_timestamp: '',
+    instruktur_hasTtd: false, instruktur_nama: '-', instruktur_driveId: '', instruktur_timestamp: '',
   };
 
   try {
@@ -955,33 +1135,7 @@ function showQRGroup(pesertaNama) {
     console.error('[QR] Gagal render konten:', err);
   }
 
-  const modalEl = getEl('qrModal');
-  if (modalEl) {
-    try {
-      if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
-        let modal = bootstrap.Modal.getInstance(modalEl);
-        if (!modal) modal = new bootstrap.Modal(modalEl, { backdrop: 'static', keyboard: false });
-        modal.show();
-      } else {
-        throw new Error('Bootstrap tidak terdeteksi');
-      }
-    } catch (e) {
-      console.warn('⚠️ Bootstrap gagal, memaksa modal via CSS manual:', e.message);
-      modalEl.style.display = 'block';
-      modalEl.style.backgroundColor = 'rgba(0,0,0,0.5)';
-      modalEl.style.zIndex = '99999';
-      modalEl.classList.add('show');
-      modalEl.setAttribute('aria-hidden', 'false');
-      document.body.classList.add('modal-open');
-
-      if (!document.querySelector('.modal-backdrop')) {
-        const backdrop = document.createElement('div');
-        backdrop.className = 'modal-backdrop fade show';
-        backdrop.style.zIndex = '99998';
-        document.body.appendChild(backdrop);
-      }
-    }
-  }
+  showModalSafe(getEl('qrModal'));
 }
 
 function renderQRRoleCards(grouped) {
@@ -991,22 +1145,20 @@ function renderQRRoleCards(grouped) {
   const baseUrl = window.location.origin + BASE_PATH;
   const certList = AdminModule.getSertifikatList() || [];
   const cert = certList.find(c =>
-    String(c.nama_peserta || '').toLowerCase() === String(grouped.peserta_nama).toLowerCase()
+    normalizeKey(c.nama_peserta) === normalizeKey(grouped.peserta_nama)
   );
   const nomorSertifikat = (cert && cert.nomor_sertifikat) ? cert.nomor_sertifikat : '';
 
   const roles = [
-    { key: 'ketua_pc', label: 'Ketua PC', icon: 'bi-shield-fill-check', color: '#2563eb', nama: grouped.ketua_pc_nama, driveId: grouped.ketua_pc_driveId, timestamp: grouped.ketua_pc_timestamp },
-    { key: 'sekretaris', label: 'Sekretaris', icon: 'bi-journal-text', color: '#16a34a', nama: grouped.sekretaris_nama, driveId: grouped.sekretaris_driveId, timestamp: grouped.sekretaris_timestamp },
-    { key: 'instruktur', label: 'Instruktur', icon: 'bi-mortarboard-fill', color: '#7c3aed', nama: grouped.instruktur_nama, driveId: grouped.instruktur_driveId, timestamp: grouped.instruktur_timestamp },
+    { key: 'ketua_pc', label: 'Ketua PC', icon: 'bi-shield-fill-check', color: '#2563eb', hasTtd: grouped.ketua_pc_hasTtd, nama: grouped.ketua_pc_nama, timestamp: grouped.ketua_pc_timestamp },
+    { key: 'sekretaris', label: 'Sekretaris', icon: 'bi-journal-text', color: '#16a34a', hasTtd: grouped.sekretaris_hasTtd, nama: grouped.sekretaris_nama, timestamp: grouped.sekretaris_timestamp },
+    { key: 'instruktur', label: 'Instruktur', icon: 'bi-mortarboard-fill', color: '#7c3aed', hasTtd: grouped.instruktur_hasTtd, nama: grouped.instruktur_nama, timestamp: grouped.instruktur_timestamp },
   ];
 
   let html = '';
 
   roles.forEach(role => {
-    const hasTtd = role.driveId && String(role.driveId).trim() !== '';
-
-    if (!hasTtd) {
+    if (!role.hasTtd) {
       html += `
         <div class="col-md-4">
           <div class="border rounded-4 p-3 text-center bg-light h-100" style="border-color:#e2e8f0 !important;">
@@ -1041,14 +1193,12 @@ function renderQRRoleCards(grouped) {
 
   container.innerHTML = html;
 
-  // Generate QR canvases
   roles.forEach(role => {
-    if (!role.driveId || String(role.driveId).trim() === '') return;
+    if (!role.hasTtd) return;
     const cardEl = container.querySelector(`#qrRole-${role.key}`);
     if (!cardEl) return;
-    const verifyUrl = cardEl.dataset.url;
     try {
-      const canvas = generateQRCanvas(verifyUrl, { cellSize: 4, margin: 10, maxWidth: 160 });
+      const canvas = generateQRCanvas(cardEl.dataset.url, { cellSize: 4, margin: 10, maxWidth: 160 });
       cardEl.innerHTML = '';
       cardEl.appendChild(canvas);
       ctx.state.qrRoleCanvases[role.key] = canvas;
@@ -1057,7 +1207,6 @@ function renderQRRoleCards(grouped) {
     }
   });
 
-  // Bind download buttons
   container.querySelectorAll('[data-download-role-qr]').forEach(btn => {
     btn.addEventListener('click', () => {
       const roleKey = btn.dataset.downloadRoleQr;
@@ -1080,9 +1229,7 @@ async function renderQRSertifikat(grouped) {
   const incompleteEl = getEl('qrIncompleteSection');
   if (!sectionEl || !incompleteEl) return;
 
-  const isComplete = isCompleteTtd(grouped);
-
-  if (!isComplete) {
+  if (!isCompleteTtd(grouped)) {
     sectionEl.style.display = 'none';
     incompleteEl.style.display = 'block';
     return;
@@ -1091,18 +1238,15 @@ async function renderQRSertifikat(grouped) {
   sectionEl.style.display = 'block';
   incompleteEl.style.display = 'none';
 
+  const targetKey = normalizeKey(grouped.peserta_nama);
   let certList = AdminModule.getSertifikatList() || [];
-  let cert = certList.find(c =>
-    String(c.nama_peserta || '').toLowerCase() === String(grouped.peserta_nama).toLowerCase()
-  );
+  let cert = certList.find(c => normalizeKey(c.nama_peserta) === targetKey);
 
   if (!cert || !cert.nomor_sertifikat) {
     try {
       const res = await callApi('getUploadedCertificates', {}, 'GET');
       const list = (res && res.data) ? res.data : (Array.isArray(res) ? res : []);
-      cert = list.find(c =>
-        String(c.nama_peserta || '').toLowerCase() === String(grouped.peserta_nama).toLowerCase()
-      );
+      cert = list.find(c => normalizeKey(c.nama_peserta) === targetKey);
     } catch (e) {
       console.warn('[TandaTanganView] Fetch cert error:', e);
     }
@@ -1237,55 +1381,38 @@ function confirmDelete(pesertaNama) {
   ctx.state.deleteTarget = pesertaNama;
   const el = getEl('deleteTargetName');
   if (el) el.textContent = pesertaNama;
-
-  const modalEl = getEl('deleteConfirmModal');
-  if (modalEl) {
-    try {
-      if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
-        const bModal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
-        bModal.show();
-      } else {
-        throw new Error('Bootstrap missing');
-      }
-    } catch (e) {
-      modalEl.style.display = 'block';
-      modalEl.style.backgroundColor = 'rgba(0,0,0,0.5)';
-      modalEl.style.zIndex = '99999';
-      modalEl.classList.add('show');
-      document.body.classList.add('modal-open');
-    }
-  }
+  showModalSafe(getEl('deleteConfirmModal'));
 }
 
 async function executeDelete(e) {
-  const restore = setBtnLoading(e.currentTarget, true);
   const target = ctx.state.deleteTarget;
-  try {
-    const res = await callApi('deleteDigitalApprovalByPeserta', { peserta_nama: target }, 'POST');
-    if (res && res.success) {
-      const modal = getEl('deleteConfirmModal');
-      if (modal) {
-        if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
-          bootstrap.Modal.getInstance(modal)?.hide();
-        } else {
-          modal.style.display = 'none';
-          modal.classList.remove('show');
-        }
-      }
-      ctx.state.deleteTarget = null;
+  if (!target || ctx.saving) return;
 
+  ctx.saving = true;
+  const restore = setBtnLoading(e.currentTarget, true);
+
+  try {
+    const res = await withTimeout(
+      callApi('deleteDigitalApprovalByPeserta', { peserta_nama: target }, 'POST'),
+      QUEUE_TIMEOUT_MS,
+      'DeleteDigitalApproval'
+    );
+    if (res && res.success) {
+      hideModalSafe(getEl('deleteConfirmModal'));
+      ctx.state.deleteTarget = null;
       showToast(`TTD "${target}" dihapus`, 'success');
 
       await AdminModule.loadAllData(true);
       refreshFromCache();
       ctx.state.retryCount = 0;
-      loadSignatureQueue();
+      await loadSignatureQueue(true);
     } else {
       showToast(`❌ ${res?.error || 'Gagal hapus'}`, 'error');
     }
   } catch (err) {
     showToast(`❌ ${err.message}`, 'error');
   } finally {
+    ctx.saving = false;
     restore();
   }
 }
@@ -1295,14 +1422,12 @@ async function executeDelete(e) {
 // ============================================================
 async function loadPasswordStatus() {
   try {
-    const res = await withTimeout(callApi('getSignPasswords', {}, 'GET'), 8000, 'GetSignPasswords');
+    const res = await withTimeout(callApi('getSignPasswords', {}, 'GET'), PASSWORD_TIMEOUT_MS, 'GetSignPasswords');
     if (res && res.success && res.data) {
       Object.keys(ROLE_STATUS_MAP).forEach(r => {
         const el = getEl(ROLE_STATUS_MAP[r]);
         if (!el) return;
 
-        // Data format v29.0.1: { ketua_pc: { configured: true, length: 12 } }
-        // Data format lama: { ketua_pc: true }
         let configured = false;
         const val = res.data[r];
         if (val && typeof val === 'object') configured = !!val.configured;
@@ -1314,7 +1439,6 @@ async function loadPasswordStatus() {
     }
   } catch (e) {
     console.warn('[TandaTanganView] loadPasswordStatus error:', e.message);
-    // Graceful: set all status to unknown
     Object.keys(ROLE_STATUS_MAP).forEach(r => {
       const el = getEl(ROLE_STATUS_MAP[r]);
       if (el) {
@@ -1326,30 +1450,36 @@ async function loadPasswordStatus() {
 }
 
 async function savePassword(role, btn) {
+  if (ctx.saving) return;
   const input = getEl(ROLE_INPUT_MAP[role]);
   if (!input) return;
+
   const val = input.value.trim();
   if (val.length < 4) {
     showToast('Minimal 4 karakter', 'warning');
     return;
   }
+
+  ctx.saving = true;
   const restore = setBtnLoading(btn, true);
+
   try {
     const res = await withTimeout(
       callApi('updateSignPassword', { role, newPassword: val }, 'POST'),
-      8000,
+      PASSWORD_TIMEOUT_MS,
       'UpdateSignPassword'
     );
     if (res && res.success) {
-      showToast('Password diubah', 'success');
+      showToast(`Password ${ROLE_LABELS[role] || ''} berhasil diubah`, 'success');
       input.value = '';
-      loadPasswordStatus();
+      await loadPasswordStatus();
     } else {
       showToast(`❌ ${res?.error || 'Gagal simpan password'}`, 'error');
     }
   } catch (err) {
     showToast(`❌ ${err.message}`, 'error');
   } finally {
+    ctx.saving = false;
     restore();
   }
 }
