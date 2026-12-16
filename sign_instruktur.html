@@ -402,7 +402,6 @@
     const elBtnClear       = $('btnClear');
     const elForm           = $('formSignInstruktur');
     const elBtnSubmit      = $('btnSubmitSign');
-    const elBtnSubmitText  = $('btnSubmitText');
     const elBtnPanduan     = $('btnPanduan');
     const elBtnLoginAdmin  = $('btnLoginAdmin');
 
@@ -420,7 +419,7 @@
     });
 
     // ============================================================
-    // LOAD QUEUE — FIX KRITIS: tampilkan SEMUA peserta, bukan queue[0]
+    // LOAD QUEUE — FIX KRITIS: tampilkan SEMUA peserta
     // ============================================================
     async function loadQueue() {
       try {
@@ -433,8 +432,7 @@
         const res = await getSignatureQueue();
         const list = (res && res.success && Array.isArray(res.data)) ? res.data : [];
 
-        // 🔥 FIX: JANGAN filter queue[0], JANGAN filter lokasi admin.
-        // Tampilkan SEMUA peserta yang ada di antrean.
+        // 🔥 FIX: tampilkan SEMUA peserta, bukan queue[0]
         pesertaTerpilih = list.filter(p => p && p.peserta_nama && p.peserta_nama.trim() !== '');
 
         renderParticipants();
@@ -686,14 +684,13 @@
         return;
       }
 
-      // Ambil data URL signature
       const signature = elCanvas.toDataURL('image/png');
       if (!signature || signature.indexOf('data:image/') !== 0) {
         showToast('Data tanda tangan tidak valid', 'error');
         return;
       }
 
-      // 🔥 FIX: kirim SEMUA peserta, bukan hanya 1
+      // 🔥 FIX: kirim SEMUA peserta
       const pesertaNames = pesertaTerpilih.map(p => p.peserta_nama).filter(Boolean);
       const pesertaIds   = pesertaTerpilih.map(p => p.peserta_id).filter(Boolean);
 

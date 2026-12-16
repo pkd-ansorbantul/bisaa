@@ -367,7 +367,7 @@
     // ============================================================
     // STATE
     // ============================================================
-    let pesertaTerpilih = [];   // array of { peserta_nama, peserta_id, ... }
+    let pesertaTerpilih = [];
     let isSubmitting = false;
 
     // ============================================================
@@ -386,7 +386,6 @@
     const elBtnClear       = $('btnClear');
     const elForm           = $('formSignKetuaPC');
     const elBtnSubmit      = $('btnSubmitSign');
-    const elBtnSubmitText  = $('btnSubmitText');
     const elBtnPanduan     = $('btnPanduan');
     const elBtnLoginAdmin  = $('btnLoginAdmin');
 
@@ -404,7 +403,7 @@
     });
 
     // ============================================================
-    // LOAD QUEUE — FIX KRITIS: tampilkan SEMUA peserta, bukan queue[0]
+    // LOAD QUEUE — FIX KRITIS: tampilkan SEMUA peserta
     // ============================================================
     async function loadQueue() {
       try {
@@ -417,8 +416,7 @@
         const res = await getSignatureQueue();
         const list = (res && res.success && Array.isArray(res.data)) ? res.data : [];
 
-        // 🔥 FIX: JANGAN filter queue[0], JANGAN filter lokasi admin.
-        // Tampilkan SEMUA peserta yang ada di antrean.
+        // 🔥 FIX: tampilkan SEMUA peserta, bukan queue[0]
         pesertaTerpilih = list.filter(p => p && p.peserta_nama && p.peserta_nama.trim() !== '');
 
         renderParticipants();
@@ -480,7 +478,6 @@
       const canvas = elCanvas;
       canvasCtx = canvas.getContext('2d');
 
-      // Resize canvas ke ukuran CSS (DPI aware)
       function resizeCanvas() {
         const rect = canvas.getBoundingClientRect();
         const dpr = window.devicePixelRatio || 1;
@@ -494,7 +491,6 @@
       }
       resizeCanvas();
       window.addEventListener('resize', () => {
-        // Preserve existing signature by re-rendering from history
         const snapshot = canvas.toDataURL('image/png');
         resizeCanvas();
         if (snapshot && snapshot.length > 100) {
@@ -507,7 +503,6 @@
         }
       });
 
-      // Pointer events (mouse + touch + stylus)
       canvas.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         isDrawing = true;
@@ -561,14 +556,12 @@
 
     function undoLastStroke() {
       if (strokeHistory.length === 0) return;
-      // Remove last stroke group (from last 'start' to end)
       let lastStartIdx = -1;
       for (let i = strokeHistory.length - 1; i >= 0; i--) {
         if (strokeHistory[i].type === 'start') { lastStartIdx = i; break; }
       }
       if (lastStartIdx === -1) return;
       strokeHistory.splice(lastStartIdx);
-      // Re-render all remaining strokes
       redrawFromHistory();
     }
 
@@ -580,14 +573,11 @@
         return;
       }
       canvasCtx.beginPath();
-      let prevX = 0, prevY = 0;
-      strokeHistory.forEach((pt, idx) => {
+      strokeHistory.forEach((pt) => {
         if (pt.type === 'start') {
           canvasCtx.moveTo(pt.x, pt.y);
-          prevX = pt.x; prevY = pt.y;
         } else if (pt.type === 'move') {
           canvasCtx.lineTo(pt.x, pt.y);
-          prevX = pt.x; prevY = pt.y;
         }
       });
       canvasCtx.stroke();
@@ -678,14 +668,13 @@
         return;
       }
 
-      // Ambil data URL signature
       const signature = elCanvas.toDataURL('image/png');
       if (!signature || signature.indexOf('data:image/') !== 0) {
         showToast('Data tanda tangan tidak valid', 'error');
         return;
       }
 
-      // 🔥 FIX: kirim SEMUA peserta, bukan hanya 1
+      // 🔥 FIX: kirim SEMUA peserta
       const pesertaNames = pesertaTerpilih.map(p => p.peserta_nama).filter(Boolean);
       const pesertaIds   = pesertaTerpilih.map(p => p.peserta_id).filter(Boolean);
 
@@ -705,7 +694,7 @@
           nama,
           signature,
           password,
-          '', // filterPac kosong — kita kirim eksplisit pesertaNames & pesertaIds
+          '',
           'Untuk verifikasi sertifikat PKD',
           pesertaNames,
           pesertaIds
@@ -745,7 +734,6 @@
           console.error('[sign_ketua_pc] Submit failed:', res);
           showToast(errMsg, 'error');
 
-          // Tampilkan detail skipped jika ada
           if (res && res.data && Array.isArray(res.data.details) && res.data.details.length > 0) {
             const details = res.data.details.map(d => `${d.peserta_nama}: ${d.reason}`).join('\n');
             console.warn('[sign_ketua_pc] Skipped details:\n' + details);
@@ -763,7 +751,6 @@
     function setSubmitLoading(loading) {
       if (loading) {
         elBtnSubmit.disabled = true;
-        elBtnSubmitText.textContent = 'Menyimpan...';
         elBtnSubmit.innerHTML = `
           <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
           <span id="btnSubmitText">Menyimpan...</span>`;

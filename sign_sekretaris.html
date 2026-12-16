@@ -99,7 +99,7 @@
     }
     #signatureCanvas.has-signature {
       border-style: solid;
-      border-color: var(--ansor-green);
+      border-color: var(--ansor-amber);
     }
     .canvas-toolbar {
       display: flex;
@@ -241,7 +241,7 @@
       <div class="mb-4">
         <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
-            <i class="bi bi-people-fill text-primary"></i>
+            <i class="bi bi-people-fill text-warning"></i>
             <strong id="selectedCountLabel">Peserta Terpilih Admin (0 orang)</strong>
           </div>
           <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"
@@ -402,7 +402,6 @@
     const elBtnClear       = $('btnClear');
     const elForm           = $('formSignSekretaris');
     const elBtnSubmit      = $('btnSubmitSign');
-    const elBtnSubmitText  = $('btnSubmitText');
     const elBtnPanduan     = $('btnPanduan');
     const elBtnLoginAdmin  = $('btnLoginAdmin');
 
@@ -420,7 +419,7 @@
     });
 
     // ============================================================
-    // LOAD QUEUE — FIX KRITIS: tampilkan SEMUA peserta, bukan queue[0]
+    // LOAD QUEUE — FIX KRITIS: tampilkan SEMUA peserta
     // ============================================================
     async function loadQueue() {
       try {
@@ -433,8 +432,7 @@
         const res = await getSignatureQueue();
         const list = (res && res.success && Array.isArray(res.data)) ? res.data : [];
 
-        // 🔥 FIX: JANGAN filter queue[0], JANGAN filter lokasi admin.
-        // Tampilkan SEMUA peserta yang ada di antrean.
+        // 🔥 FIX: tampilkan SEMUA peserta, bukan queue[0]
         pesertaTerpilih = list.filter(p => p && p.peserta_nama && p.peserta_nama.trim() !== '');
 
         renderParticipants();
@@ -686,14 +684,13 @@
         return;
       }
 
-      // Ambil data URL signature
       const signature = elCanvas.toDataURL('image/png');
       if (!signature || signature.indexOf('data:image/') !== 0) {
         showToast('Data tanda tangan tidak valid', 'error');
         return;
       }
 
-      // 🔥 FIX: kirim SEMUA peserta, bukan hanya 1
+      // 🔥 FIX: kirim SEMUA peserta
       const pesertaNames = pesertaTerpilih.map(p => p.peserta_nama).filter(Boolean);
       const pesertaIds   = pesertaTerpilih.map(p => p.peserta_id).filter(Boolean);
 
