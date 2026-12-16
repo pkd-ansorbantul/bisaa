@@ -1,12 +1,13 @@
 // ============================================================
-// js/core/api.js — v30.0.0 FULL FIX (GAS Compatible)
+// js/core/api.js — v30.0.2 FULL FIX (GAS Compatible)
 // ============================================================
 // ✅ Semua menu berfungsi tanpa error
+// ✅ Timeout TTD (25s), Queue (25s), & Bulk (45s) selaras dengan 01_Core_Router.gs v30.0.2
 // ✅ TTD bertingkat robust (Ketua PC → Sekretaris → Instruktur)
 // ✅ SignatureQueue & addBulkToSignatureQueue anti-timeout
 // ✅ Normalisasi response konsisten (array/object/data)
 // ✅ Retry + circuit breaker + dedup GET
-// ✅ Zero regression dari v29.0.0
+// ✅ Zero regression dari v30.0.0
 // ============================================================
 
 import {
@@ -26,10 +27,10 @@ const DEDUP_WINDOW_MS = 500;
 
 const ALLOWED_SIGN_ROLES = ['ketua_pc', 'sekretaris', 'instruktur'];
 
-// Timeout khusus (ms)
-const TTD_TIMEOUT_MS   = 20000;
-const QUEUE_TIMEOUT_MS = 20000;
-const BULK_TIMEOUT_MS  = 30000;
+// Timeout khusus (ms) — disinkronkan dengan 01_Core_Router.gs v30.0.2 & tanda-tangan.js v48.0.0
+const TTD_TIMEOUT_MS   = 25000;
+const QUEUE_TIMEOUT_MS = 25000;
+const BULK_TIMEOUT_MS  = 45000;
 
 // ============================================================
 // CIRCUIT BREAKER
@@ -686,7 +687,7 @@ export function downloadCSV(rows, headers, filename) {
 }
 
 // ============================================================
-// HEALTH CHECK
+// HEALTH CHECK & BOOTSTRAP
 // ============================================================
 export function getAppVersion() { return APP_VERSION; }
 export async function healthCheck() { return await callApi('health', {}, 'GET', HEALTH_TIMEOUT_MS); }
@@ -697,14 +698,21 @@ export async function testConnection() {
     return res && res.success === true;
   } catch (e) { return false; }
 }
+export function getBootstrapData() { return callApi('getBootstrapData', {}, 'GET', DEFAULT_TIMEOUT_MS); }
+export function getPublicBootstrap() { return callApi('getPublicBootstrap', {}, 'GET', DEFAULT_TIMEOUT_MS); }
 
 // ============================================================
-// AUTH (ADMIN/KETUA PAC/MEMBER)
+// AUTH (ADMIN/KETUA PAC/MEMBER) & REMOTE AUTH
 // ============================================================
 export function verifyAdmin(username, password) { return callApi('verifyAdmin', { username, password }, 'GET'); }
 export function verifyKetuaPAC(username, password) { return callApi('verifyKetuaPAC', { username, password }, 'GET'); }
 export function verifyMember(username, password) { return callApi('verifyMember', { username, password }, 'GET'); }
 export function updateAdminPassword(username, newPassword) { return callApi('updateAdminPassword', { username, newPassword }, 'POST'); }
+export function issueRemoteToken(params) { return callApi('issueRemoteToken', params, 'POST'); }
+export function validateRemoteToken(authToken) { return callApi('validateRemoteToken', { authToken }, 'GET'); }
+export function repairAuthSecret(params) { return callApi('repairAuthSecret', params, 'POST'); }
+export function getKetuaPACScopeInfo(params) { return callApi('getKetuaPACScopeInfo', params || {}, 'GET'); }
+export function updateKetuaPACScope(params) { return callApi('updateKetuaPACScope', params || {}, 'POST'); }
 
 // ============================================================
 // PESERTA
@@ -758,6 +766,8 @@ export function addMateri(judul, deskripsi, file, fileName, uploadBy) {
 }
 export function updateMateri(params) { return callApi('updateMateri', params, 'POST'); }
 export function deleteMateri(id, fileId) { return callApi('deleteMateri', { id, fileId }, 'POST'); }
+export function proxyMateriFile(fileId) { return callApi('proxyMateriFile', { fileId }, 'GET', DEFAULT_TIMEOUT_MS); }
+export function convertMateriToPdf(fileId) { return callApi('convertMateriToPdf', { fileId }, 'POST', BULK_TIMEOUT_MS); }
 
 // ============================================================
 // SKRINING
@@ -867,7 +877,7 @@ export function verifyCertificate(nomor) { return callApi('verifyCertificate', {
 export function getNextCertificateNumber() { return callApi('getNextCertificateNumber', {}, 'GET'); }
 
 // ============================================================
-// ⭐ DIGITAL SIGNATURE — v30.0.0 ROBUST
+// ⭐ DIGITAL SIGNATURE — v30.0.2 ROBUST (TIMEOUT SYNCED)
 // ============================================================
 export function getAllDigitalApprovals() {
   return callApi('getAllDigitalApprovals', {}, 'GET', TTD_TIMEOUT_MS);
@@ -899,15 +909,15 @@ export function getDigitalApproval(role) {
 }
 
 export function deleteDigitalApprovalByPeserta(peserta_nama) {
-  return callApi('deleteDigitalApprovalByPeserta', { peserta_nama }, 'POST');
+  return callApi('deleteDigitalApprovalByPeserta', { peserta_nama }, 'POST', TTD_TIMEOUT_MS);
 }
 
 export function getSignPasswords() {
-  return callApi('getSignPasswords', {}, 'GET');
+  return callApi('getSignPasswords', {}, 'GET', TTD_TIMEOUT_MS);
 }
 
 export function updateSignPassword(role, newPassword) {
-  return callApi('updateSignPassword', { role, newPassword }, 'POST');
+  return callApi('updateSignPassword', { role, newPassword }, 'POST', TTD_TIMEOUT_MS);
 }
 
 /**
@@ -1060,7 +1070,7 @@ export async function getSignatureQueue() {
     })).filter(x => x.peserta_nama);
 
     if (res && res.success === false) {
-      return { success: false, data: list, error: res.error || 'Gagal ambil antrean' };
+      return { success: false, data: list, error: res.error || 'Gagal ambil antrean', _errorType: res._errorType };
     }
     return { success: true, data: list };
   } catch (e) {
@@ -1147,7 +1157,7 @@ export function getRTLAttachments(taskId) {
 }
 
 // ============================================================
-// ANGKATAN / LOKASI PKD
+// ANGKATAN / LOKASI PKD & GALERI ANGKATAN
 // ============================================================
 export function getAngkatanPKDList() { return callApi('getAngkatanPKDList', {}, 'GET'); }
 export function getAngkatanPKDWithCount() { return callApi('getAngkatanPKDWithCount', {}, 'GET'); }
@@ -1170,6 +1180,19 @@ export function addAngkatanPKD(nama, tahun, status, lokasi, tglMulai, tglSelesai
 }
 export function updateAngkatanPKD(data) { return callApi('updateAngkatanPKD', data, 'POST'); }
 export function deleteAngkatanPKD(id) { return callApi('deleteAngkatanPKD', { id }, 'POST'); }
+
+export function getAngkatanImages(angkatanId) {
+  return callApi('getAngkatanImages', toParams(angkatanId, 'angkatan_id'), 'GET');
+}
+export function uploadAngkatanImage(params) {
+  return callApi('uploadAngkatanImage', params, 'POST', BULK_TIMEOUT_MS);
+}
+export function deleteAngkatanImage(id) {
+  return callApi('deleteAngkatanImage', { id }, 'POST');
+}
+export function reorderAngkatanImages(angkatanId, order) {
+  return callApi('reorderAngkatanImages', { angkatan_id: angkatanId, order }, 'POST');
+}
 
 export const getLokasiPKDList = getAngkatanPKDList;
 export const getLokasiPKDWithCount = getAngkatanPKDWithCount;
@@ -1248,6 +1271,6 @@ if (typeof document !== 'undefined') {
 }
 
 console.log(
-  `%c API v30.0.0 — FULL FIX TTD Bertingkat Ready ✅ `,
+  `%c API v30.0.2 — FULL FIX TTD Bertingkat & Anti-Timeout Ready ✅ `,
   'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
 );
