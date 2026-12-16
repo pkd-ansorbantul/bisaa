@@ -1,5 +1,16 @@
 // ============================================================
-// js/core/api.js — v28.5.3 SUPERADMIN FIX EDITION
+// js/core/api.js — v29.0.0 PRODUCTION READY (GAS Compatible)
+// ============================================================
+// PERBAIKAN UTAMA:
+// ✅ bulkSignForRole: kirim peserta_names + peserta_ids eksplisit
+// ✅ submitDigitalSignature: tambah peserta_id & kegunaan
+// ✅ verifySignPassword: normalisasi response { valid / success }
+// ✅ getSignatureOrderStatus: normalisasi map status
+// ✅ getSignatureQueue: normalisasi array
+// ✅ getPesertaList: normalisasi array dari berbagai bentuk
+// ✅ Retry + circuit breaker tetap dipertahankan
+// ✅ Dedup GET request tetap dipertahankan
+// ✅ Semua fungsi lama tetap kompatibel
 // ============================================================
 
 import {
@@ -8,12 +19,20 @@ import {
   LOGIN_PATH, isOnline, isScriptUrlValid, getActiveScriptUrl,
 } from './config.js';
 
+// ============================================================
+// STATE GLOBAL
+// ============================================================
 let userRole = null;
 let userData = {};
 
 const pendingRequests = new Map();
 const DEDUP_WINDOW_MS = 500;
 
+const ALLOWED_SIGN_ROLES = ['ketua_pc', 'sekretaris', 'instruktur'];
+
+// ============================================================
+// CIRCUIT BREAKER
+// ============================================================
 const _circuit = {
   failures: 0, openedAt: 0, successSinceOpen: 0, lastFailureType: null,
   THRESHOLD: 3, COOLDOWN_MS: 25000, HALF_OPEN_SUCCESS: 2,
@@ -30,7 +49,8 @@ function _recordSuccess() {
   if (_circuit.failures > 0) {
     _circuit.successSinceOpen++;
     if (_circuit.successSinceOpen >= _circuit.HALF_OPEN_SUCCESS) {
-      _circuit.failures = 0; _circuit.openedAt = 0; _circuit.successSinceOpen = 0; _circuit.lastFailureType = null;
+      _circuit.failures = 0; _circuit.openedAt = 0;
+      _circuit.successSinceOpen = 0; _circuit.lastFailureType = null;
     }
   }
 }
@@ -48,12 +68,19 @@ function _recordFailure(errorType) {
 
 export function getCircuitState() {
   const isOpen = _isCircuitOpen();
-  const remainingMs = isOpen ? Math.max(0, _circuit.COOLDOWN_MS - (Date.now() - _circuit.openedAt)) : 0;
-  return { isOpen, failures: _circuit.failures, remainingMs, cooldownMs: _circuit.COOLDOWN_MS, threshold: _circuit.THRESHOLD, lastFailureType: _circuit.lastFailureType };
+  const remainingMs = isOpen
+    ? Math.max(0, _circuit.COOLDOWN_MS - (Date.now() - _circuit.openedAt))
+    : 0;
+  return {
+    isOpen, failures: _circuit.failures, remainingMs,
+    cooldownMs: _circuit.COOLDOWN_MS, threshold: _circuit.THRESHOLD,
+    lastFailureType: _circuit.lastFailureType,
+  };
 }
 
 export function resetCircuit() {
-  _circuit.failures = 0; _circuit.openedAt = 0; _circuit.successSinceOpen = 0; _circuit.lastFailureType = null;
+  _circuit.failures = 0; _circuit.openedAt = 0;
+  _circuit.successSinceOpen = 0; _circuit.lastFailureType = null;
 }
 
 function _classifyError(message) {
@@ -64,9 +91,17 @@ function _classifyError(message) {
   return 'other';
 }
 
+// ============================================================
+// UTILITAS EXPORTED
+// ============================================================
 export function escapeHtml(unsafe) {
   if (unsafe == null) return '';
-  return String(unsafe).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+  return String(unsafe)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
 }
 
 export function normalizeResult(res) {
@@ -83,7 +118,9 @@ export function normalizeObject(res, fallback = null) {
   if (typeof res === 'object') {
     if (res.success === false) return fallback;
     if (res.data !== undefined) {
-      if (res.data && typeof res.data === 'object' && res.data.data !== undefined) return res.data.data || fallback;
+      if (res.data && typeof res.data === 'object' && res.data.data !== undefined) {
+        return res.data.data || fallback;
+      }
       return res.data;
     }
     return res;
@@ -95,8 +132,9 @@ export function extractId(result) {
   if (!result) return null;
   const candidates = [
     result.id, result.pesertaId, result.newId, result.rowIndex,
-    result.data?.id, result.data?.pesertaId, result.data?.newId, result.data?.rowIndex,
-    result.data?.data?.id, result.data?.data?.pesertaId, result.result?.id,
+    result.data?.id, result.data?.pesertaId, result.data?.newId,
+    result.data?.rowIndex, result.data?.data?.id,
+    result.data?.data?.pesertaId, result.result?.id,
   ];
   for (const c of candidates) {
     if (c !== undefined && c !== null && c !== '' && c !== 0) return c;
@@ -122,19 +160,46 @@ function shouldJsonSerialize(v) {
   return true;
 }
 
+// ============================================================
+// SAFE STORAGE
+// ============================================================
 const _memoryStore = new Map();
 
-function safeLocalGet(key) { try { const v = localStorage.getItem(key); if (v !== null) return v; } catch (e) {} return _memoryStore.get('L:' + key) || null; }
-function safeLocalSet(key, value) { try { localStorage.setItem(key, value); _memoryStore.delete('L:' + key); return true; } catch (e) { _memoryStore.set('L:' + key, value); return false; } }
-function safeLocalRemove(key) { try { localStorage.removeItem(key); } catch (e) {} _memoryStore.delete('L:' + key); }
-function safeSessionGet(key) { try { const v = sessionStorage.getItem(key); if (v !== null) return v; } catch (e) {} return _memoryStore.get('S:' + key) || null; }
-function safeSessionSet(key, value) { try { sessionStorage.setItem(key, value); _memoryStore.delete('S:' + key); return true; } catch (e) { _memoryStore.set('S:' + key, value); return false; } }
-function safeSessionRemove(key) { try { sessionStorage.removeItem(key); } catch (e) {} _memoryStore.delete('S:' + key); }
+function safeLocalGet(key) {
+  try { const v = localStorage.getItem(key); if (v !== null) return v; } catch (e) {}
+  return _memoryStore.get('L:' + key) || null;
+}
+function safeLocalSet(key, value) {
+  try { localStorage.setItem(key, value); _memoryStore.delete('L:' + key); return true; }
+  catch (e) { _memoryStore.set('L:' + key, value); return false; }
+}
+function safeLocalRemove(key) {
+  try { localStorage.removeItem(key); } catch (e) {}
+  _memoryStore.delete('L:' + key);
+}
+function safeSessionGet(key) {
+  try { const v = sessionStorage.getItem(key); if (v !== null) return v; } catch (e) {}
+  return _memoryStore.get('S:' + key) || null;
+}
+function safeSessionSet(key, value) {
+  try { sessionStorage.setItem(key, value); _memoryStore.delete('S:' + key); return true; }
+  catch (e) { _memoryStore.set('S:' + key, value); return false; }
+}
+function safeSessionRemove(key) {
+  try { sessionStorage.removeItem(key); } catch (e) {}
+  _memoryStore.delete('S:' + key);
+}
 
+// ============================================================
+// TOAST
+// ============================================================
 export function showToast(message, type = 'success') {
   let toastEl = document.getElementById('apiToast');
   if (!toastEl) {
-    if (typeof bootstrap === 'undefined' || !bootstrap.Toast) { console.log(`[Toast/${type}]`, message); return; }
+    if (typeof bootstrap === 'undefined' || !bootstrap.Toast) {
+      console.log(`[Toast/${type}]`, message);
+      return;
+    }
     const container = document.createElement('div');
     container.className = 'toast-container position-fixed top-0 end-0 p-3';
     container.id = 'apiToastContainer';
@@ -166,10 +231,14 @@ export function showToast(message, type = 'success') {
   if (icon) icon.className = `bi ${cfg.cls}`;
   if (title) title.innerText = cfg.title;
   if (toastEl && typeof bootstrap !== 'undefined' && bootstrap.Toast) {
-    try { bootstrap.Toast.getOrCreateInstance(toastEl).show(); } catch (e) { console.log(`[Toast/${type}]`, message); }
+    try { bootstrap.Toast.getOrCreateInstance(toastEl).show(); }
+    catch (e) { console.log(`[Toast/${type}]`, message); }
   }
 }
 
+// ============================================================
+// AUTH STATE
+// ============================================================
 export function getUserRole() { return userRole; }
 export function getUserData() { return userData; }
 export function setUserRole(role) { userRole = role; }
@@ -204,7 +273,9 @@ export function logout() {
     const keysToRemove = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key && (key.startsWith(CACHE_PREFIX) || key.startsWith('pkd_member_cache_'))) keysToRemove.push(key);
+      if (key && (key.startsWith(CACHE_PREFIX) || key.startsWith('pkd_member_cache_'))) {
+        keysToRemove.push(key);
+      }
     }
     keysToRemove.forEach(k => safeLocalRemove(k));
   } catch (e) {}
@@ -213,12 +284,13 @@ export function logout() {
   window.location.href = BASE_PATH + 'index.html';
 }
 
-// ⭐ PERBAIKAN: Menerima role superadmin di Navbar
+// ============================================================
+// NAVBAR
+// ============================================================
 export function updateNavbarMenu() {
   const menu = document.getElementById('navbarUserMenu');
   if (!menu) return;
   let html = '';
-
   const isAdmin = userRole === 'admin' || userRole === 'superadmin';
 
   if (isAdmin) {
@@ -241,7 +313,6 @@ export function updateNavbarMenu() {
         </ul>
       </div>`;
   } else if (userRole === 'ketua_pac') {
-    // ... (sama seperti aslinya)
     html = `<span class="badge bg-light text-dark px-3 py-2 rounded-pill me-2"><i class="bi bi-person-badge me-1"></i>Ketua PAC</span>
       <div class="dropdown"><button class="btn btn-outline-primary rounded-pill px-4 dropdown-toggle" type="button" data-bs-toggle="dropdown"><i class="bi bi-person-circle me-1"></i> ${escapeHtml(userData.nama || 'Ketua PAC')}</button>
       <ul class="dropdown-menu dropdown-menu-end"><li><a class="dropdown-item" href="${BASE_PATH}ketua_pac.html"><i class="bi bi-gear-wide me-2"></i>Dashboard</a></li><li><hr class="dropdown-divider"></li><li><button class="dropdown-item" id="apiLogoutBtn" type="button"><i class="bi bi-box-arrow-right me-2"></i>Logout</button></li></ul></div>`;
@@ -259,13 +330,20 @@ export function updateNavbarMenu() {
   document.getElementById('apiLoginBtn')?.addEventListener('click', function () { window.location.href = BASE_PATH + 'login.html'; });
 }
 
+// ============================================================
+// CORE: CALL API (GAS)
+// ============================================================
 export function callApi(action, params = {}, method = 'GET', timeout = DEFAULT_TIMEOUT_MS) {
   method = String(method || 'GET').toUpperCase();
   if (!isOnline()) return Promise.resolve({ success: false, error: 'Browser sedang offline.', _offline: true });
   if (!isScriptUrlValid()) return Promise.resolve({ success: false, error: 'Konfigurasi server tidak valid.', _configError: true });
   if (_isCircuitOpen()) {
     const remaining = Math.max(0, _circuit.COOLDOWN_MS - (Date.now() - _circuit.openedAt));
-    return Promise.resolve({ success: false, error: `Server sibuk — coba lagi dalam ${Math.ceil(remaining / 1000)}s`, _circuitOpen: true, _retryAfterMs: remaining });
+    return Promise.resolve({
+      success: false,
+      error: `Server sibuk — coba lagi dalam ${Math.ceil(remaining / 1000)}s`,
+      _circuitOpen: true, _retryAfterMs: remaining,
+    });
   }
 
   const dedupParams = { ...params };
@@ -293,10 +371,17 @@ export function callApi(action, params = {}, method = 'GET', timeout = DEFAULT_T
       if (method === 'GET') {
         const qs = new URLSearchParams({ action, ...cleanParams }).toString();
         url += '?' + qs;
-        fetchOptions = { method: 'GET', mode: 'cors', redirect: 'follow', credentials: 'omit', cache: 'no-store', headers: { 'Accept': 'application/json' } };
+        fetchOptions = {
+          method: 'GET', mode: 'cors', redirect: 'follow', credentials: 'omit',
+          cache: 'no-store', headers: { 'Accept': 'application/json' },
+        };
       } else {
         const body = new URLSearchParams({ action, ...cleanParams }).toString();
-        fetchOptions = { method: 'POST', mode: 'cors', redirect: 'follow', credentials: 'omit', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body };
+        fetchOptions = {
+          method: 'POST', mode: 'cors', redirect: 'follow', credentials: 'omit',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body,
+        };
       }
 
       const retries = (method === 'GET') ? MAX_RETRY : 0;
@@ -328,10 +413,18 @@ async function _fetchWithRetry(url, options, timeout, maxRetry) {
       const result = await _fetchOnce(url, options, timeout);
       if (!result._httpError || !result._retryable) return result;
       lastError = new Error(result.error);
-      if (attempt < maxRetry) { const delay = 500 * Math.pow(2, attempt); await _sleep(delay); continue; }
+      if (attempt < maxRetry) {
+        const delay = 500 * Math.pow(2, attempt);
+        await _sleep(delay);
+        continue;
+      }
     } catch (e) {
       lastError = e;
-      if (attempt < maxRetry) { const delay = 500 * Math.pow(2, attempt); await _sleep(delay); continue; }
+      if (attempt < maxRetry) {
+        const delay = 500 * Math.pow(2, attempt);
+        await _sleep(delay);
+        continue;
+      }
     }
   }
   throw lastError || new Error('Request failed after retries');
@@ -347,8 +440,12 @@ function _fetchOnce(url, options, timeout) {
         clearTimeout(timeoutId);
         if (!response.ok) {
           const retryable = response.status >= 500 && response.status < 600;
-          return response.text().then(text => {
-            resolve({ success: false, error: `Server Error (${response.status}). Coba lagi dalam beberapa saat.`, _httpError: true, _retryable: retryable });
+          return response.text().then(() => {
+            resolve({
+              success: false,
+              error: `Server Error (${response.status}). Coba lagi dalam beberapa saat.`,
+              _httpError: true, _retryable: retryable,
+            });
           });
         }
         return response.text().then(text => {
@@ -356,9 +453,17 @@ function _fetchOnce(url, options, timeout) {
           const trimmed = text.trim();
           if (trimmed.startsWith('<') || trimmed.toLowerCase().includes('<html')) {
             if (text.includes('accounts.google.com') || text.includes('Sign in')) {
-              return resolve({ success: false, error: 'Deployment GAS belum di-set "Anyone". Buka GAS → Deploy → Manage Deployments → Who has access → "Anyone".', _configError: true });
+              return resolve({
+                success: false,
+                error: 'Deployment GAS belum di-set "Anyone". Buka GAS → Deploy → Manage Deployments → Who has access → "Anyone".',
+                _configError: true,
+              });
             }
-            return resolve({ success: false, error: 'Server mengembalikan HTML, bukan JSON. Cek deployment GAS.', _configError: true });
+            return resolve({
+              success: false,
+              error: 'Server mengembalikan HTML, bukan JSON. Cek deployment GAS.',
+              _configError: true,
+            });
           }
           try {
             const data = JSON.parse(text);
@@ -373,15 +478,22 @@ function _fetchOnce(url, options, timeout) {
       })
       .catch(err => {
         clearTimeout(timeoutId);
-        if (err.name === 'AbortError') reject(new Error(`Request timeout (${Date.now() - startTime}ms). Server tidak merespons.`));
-        else if (err.name === 'TypeError' && err.message && err.message.includes('Failed to fetch')) reject(new Error('CORS_ERROR: Gagal terhubung ke server. Kemungkinan: (1) Deployment GAS belum "Anyone", (2) Koneksi internet bermasalah.'));
-        else reject(new Error(err.message || 'Network error'));
+        if (err.name === 'AbortError') {
+          reject(new Error(`Request timeout (${Date.now() - startTime}ms). Server tidak merespons.`));
+        } else if (err.name === 'TypeError' && err.message && err.message.includes('Failed to fetch')) {
+          reject(new Error('CORS_ERROR: Gagal terhubung ke server. Kemungkinan: (1) Deployment GAS belum "Anyone", (2) Koneksi internet bermasalah.'));
+        } else {
+          reject(new Error(err.message || 'Network error'));
+        }
       });
   });
 }
 
 function _sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
+// ============================================================
+// CACHE
+// ============================================================
 export async function fetchWithCache(action, params = {}, cacheKey, cacheAgeMinutes = 30, forceRefresh = false) {
   if (!cacheKey) return await callApi(action, params, 'GET');
   const fullKey = CACHE_PREFIX + cacheKey;
@@ -408,6 +520,9 @@ export async function fetchWithCache(action, params = {}, cacheKey, cacheAgeMinu
   }
 }
 
+// ============================================================
+// PUBLIC ACCESS GUARD
+// ============================================================
 let _loginModeCache = { value: null, timestamp: 0 };
 const LOGIN_MODE_CACHE_MS = 30000;
 
@@ -432,6 +547,9 @@ export async function guardPublicAccess() {
   } catch (e) { return true; }
 }
 
+// ============================================================
+// FORM FIELDS DEFAULT
+// ============================================================
 export function getDefaultFormFields() {
   return [
     { id: 'nama_lengkap', label: 'Nama Lengkap', type: 'text', options: '', required: true, isCore: true },
@@ -448,6 +566,9 @@ export function getDefaultFormFields() {
   ];
 }
 
+// ============================================================
+// DATE UTILS
+// ============================================================
 export function formatDateID(dateInput, opts) {
   if (!dateInput) return '-';
   try {
@@ -462,7 +583,10 @@ export function formatDateTimeID(dateInput) {
   try {
     const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
     if (isNaN(d.getTime())) return '-';
-    return d.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleString('id-ID', {
+      day: '2-digit', month: 'short', year: 'numeric',
+      hour: '2-digit', minute: '2-digit',
+    });
   } catch (e) { return '-'; }
 }
 
@@ -491,12 +615,19 @@ export function timeSinceID(dateInput) {
   return Math.floor(months / 12) + ' thn lalu';
 }
 
+// ============================================================
+// FILE UTILS
+// ============================================================
 export function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     if (!file) return reject(new Error('File kosong'));
     if (file.size === 0) return reject(new Error('File kosong (0 byte)'));
     const reader = new FileReader();
-    reader.onload = () => { const r = reader.result; if (!r || typeof r !== 'string') return reject(new Error('Hasil baca file tidak valid')); resolve(r); };
+    reader.onload = () => {
+      const r = reader.result;
+      if (!r || typeof r !== 'string') return reject(new Error('Hasil baca file tidak valid'));
+      resolve(r);
+    };
     reader.onerror = () => reject(new Error('Gagal membaca file'));
     reader.readAsDataURL(file);
   });
@@ -513,7 +644,12 @@ export function uploadToDrive(token, file, fileNameOverride) {
     xhr.open('POST', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart');
     xhr.setRequestHeader('Authorization', 'Bearer ' + token);
     xhr.timeout = 120000;
-    xhr.onload = () => { if (xhr.status === 200 || xhr.status === 201) { try { resolve(JSON.parse(xhr.responseText)); } catch (e) { reject(new Error('Respons Drive tidak valid')); } } else reject(new Error(`Upload Drive gagal (HTTP ${xhr.status})`)); };
+    xhr.onload = () => {
+      if (xhr.status === 200 || xhr.status === 201) {
+        try { resolve(JSON.parse(xhr.responseText)); }
+        catch (e) { reject(new Error('Respons Drive tidak valid')); }
+      } else reject(new Error(`Upload Drive gagal (HTTP ${xhr.status})`));
+    };
     xhr.onerror = () => reject(new Error('Network error saat upload ke Drive'));
     xhr.ontimeout = () => reject(new Error('Upload Drive timeout'));
     xhr.send(formData);
@@ -548,18 +684,33 @@ export function downloadCSV(rows, headers, filename) {
   } catch (e) { return false; }
 }
 
+// ============================================================
+// HEALTH CHECK
+// ============================================================
 export function getAppVersion() { return APP_VERSION; }
-
 export async function healthCheck() { return await callApi('health', {}, 'GET', HEALTH_TIMEOUT_MS); }
 export async function ping() { return await callApi('ping', {}, 'GET', HEALTH_TIMEOUT_MS); }
-export async function testConnection() { try { const res = await callApi('ping', {}, 'GET', HEALTH_TIMEOUT_MS); return res && res.success === true; } catch (e) { return false; } }
+export async function testConnection() {
+  try {
+    const res = await callApi('ping', {}, 'GET', HEALTH_TIMEOUT_MS);
+    return res && res.success === true;
+  } catch (e) { return false; }
+}
 
+// ============================================================
+// AUTH (ADMIN/KETUA PAC/MEMBER)
+// ============================================================
 export function verifyAdmin(username, password) { return callApi('verifyAdmin', { username, password }, 'GET'); }
 export function verifyKetuaPAC(username, password) { return callApi('verifyKetuaPAC', { username, password }, 'GET'); }
 export function verifyMember(username, password) { return callApi('verifyMember', { username, password }, 'GET'); }
 export function updateAdminPassword(username, newPassword) { return callApi('updateAdminPassword', { username, newPassword }, 'POST'); }
 
-export function getPesertaList(statusOrParams) { return callApi('getPesertaList', toParams(statusOrParams, 'status'), 'GET'); }
+// ============================================================
+// PESERTA
+// ============================================================
+export function getPesertaList(statusOrParams) {
+  return callApi('getPesertaList', toParams(statusOrParams, 'status'), 'GET');
+}
 export function submitPeserta(data) { return callApi('submitPeserta', data, 'POST'); }
 export function updatePeserta(data) { return callApi('updatePeserta', data, 'POST'); }
 export function deletePeserta(id) { return callApi('deletePeserta', { id }, 'POST'); }
@@ -574,26 +725,42 @@ export function moveToAlumni(id) { return callApi('moveToAlumni', { id }, 'POST'
 export function moveMultipleToAlumni(ids) { return callApi('moveMultipleToAlumni', { ids }, 'POST'); }
 export function moveBackToActive(id) { return callApi('moveBackToActive', { id }, 'POST'); }
 
+// ============================================================
+// ABSENSI
+// ============================================================
 export function getSesiAbsen() { return callApi('getSesiAbsen', {}, 'GET'); }
-export function addSesiAbsen(nama, waktuMulai, waktuSelesai, aktif, password) { return callApi('addSesiAbsen', { nama, waktu_mulai: waktuMulai, waktu_selesai: waktuSelesai, aktif, password }, 'POST'); }
-export function updateSesiAbsen(id, nama, waktuMulai, waktuSelesai, aktif, password) { return callApi('updateSesiAbsen', { id, nama, waktu_mulai: waktuMulai, waktu_selesai: waktuSelesai, aktif, password }, 'POST'); }
+export function addSesiAbsen(nama, waktuMulai, waktuSelesai, aktif, password) {
+  return callApi('addSesiAbsen', { nama, waktu_mulai: waktuMulai, waktu_selesai: waktuSelesai, aktif, password }, 'POST');
+}
+export function updateSesiAbsen(id, nama, waktuMulai, waktuSelesai, aktif, password) {
+  return callApi('updateSesiAbsen', { id, nama, waktu_mulai: waktuMulai, waktu_selesai: waktuSelesai, aktif, password }, 'POST');
+}
 export function deleteSesiAbsen(id) { return callApi('deleteSesiAbsen', { id }, 'POST'); }
 export function regenerateQRSesi(id) { return callApi('regenerateQRSesi', { id }, 'POST'); }
 export function toggleAttendanceSession(id, open) { return callApi('toggleAttendanceSession', { id, open }, 'POST'); }
 export function getAttendanceSessionStatus(id) { return callApi('getAttendanceSessionStatus', { id }, 'GET'); }
-
-export function submitAbsen(nama, sesiId, tandaTangan, password, qrToken, pesertaId) { return callApi('submitAbsen', { nama, sesiId, tandaTangan, password, qrToken, pesertaId }, 'POST'); }
+export function submitAbsen(nama, sesiId, tandaTangan, password, qrToken, pesertaId) {
+  return callApi('submitAbsen', { nama, sesiId, tandaTangan, password, qrToken, pesertaId }, 'POST');
+}
 export function getAbsensiResponses() { return callApi('getAbsensiResponses', {}, 'GET'); }
 export function getAttendanceBySesi(sesiId) { return callApi('getAttendanceBySesi', { sesiId }, 'GET'); }
 export function deleteAbsensi(params) { return callApi('deleteAbsensi', params, 'POST'); }
 export function getAttendanceMatrix() { return callApi('getAttendanceMatrix', {}, 'GET'); }
 export function exportAttendanceMatrixCSV() { return callApi('exportAttendanceMatrixCSV', {}, 'GET'); }
 
+// ============================================================
+// MATERI
+// ============================================================
 export function getMateriList() { return callApi('getMateriList', {}, 'GET'); }
-export function addMateri(judul, deskripsi, file, fileName, uploadBy) { return callApi('addMateri', { judul, deskripsi, file, fileName, uploadBy }, 'POST'); }
+export function addMateri(judul, deskripsi, file, fileName, uploadBy) {
+  return callApi('addMateri', { judul, deskripsi, file, fileName, uploadBy }, 'POST');
+}
 export function updateMateri(params) { return callApi('updateMateri', params, 'POST'); }
 export function deleteMateri(id, fileId) { return callApi('deleteMateri', { id, fileId }, 'POST'); }
 
+// ============================================================
+// SKRINING
+// ============================================================
 export function getSkriningQuestions() { return callApi('getSkriningQuestions', {}, 'GET'); }
 export function addSkriningQuestion(params) { return callApi('addSkriningQuestion', params, 'POST'); }
 export function updateSkriningQuestion(params) { return callApi('updateSkriningQuestion', params, 'POST'); }
@@ -603,25 +770,38 @@ export function getSkriningResponses() { return callApi('getSkriningResponses', 
 export function updateSkriningResponse(params) { return callApi('updateSkriningResponse', params, 'POST'); }
 export function deleteSkriningResponse(id) { return callApi('deleteSkriningResponse', { id }, 'POST'); }
 
+// ============================================================
+// PRETEST & POSTTEST
+// ============================================================
 export function getPretestQuestions() { return callApi('getPretestQuestions', {}, 'GET'); }
 export function addPretestQuestion(params) { return callApi('addPretestQuestion', params, 'POST'); }
 export function updatePretestQuestion(params) { return callApi('updatePretestQuestion', params, 'POST'); }
 export function deletePretestQuestion(id) { return callApi('deletePretestQuestion', { id }, 'POST'); }
-export function submitPretest(nama, nohp, alamat, answers, score) { return callApi('submitPretest', { nama, nohp, alamat, answers, score }, 'POST'); }
+export function submitPretest(nama, nohp, alamat, answers, score) {
+  return callApi('submitPretest', { nama, nohp, alamat, answers, score }, 'POST');
+}
 export function getPretestResponses() { return callApi('getPretestResponses', {}, 'GET'); }
 
 export function getPosttestQuestions() { return callApi('getPosttestQuestions', {}, 'GET'); }
 export function addPosttestQuestion(params) { return callApi('addPosttestQuestion', params, 'POST'); }
 export function updatePosttestQuestion(params) { return callApi('updatePosttestQuestion', params, 'POST'); }
 export function deletePosttestQuestion(id) { return callApi('deletePosttestQuestion', { id }, 'POST'); }
-export function submitPosttest(nama, nohp, alamat, answers, score) { return callApi('submitPosttest', { nama, nohp, alamat, answers, score }, 'POST'); }
+export function submitPosttest(nama, nohp, alamat, answers, score) {
+  return callApi('submitPosttest', { nama, nohp, alamat, answers, score }, 'POST');
+}
 export function getPosttestResponses() { return callApi('getPosttestResponses', {}, 'GET'); }
 
+// ============================================================
+// KADER
+// ============================================================
 export function getKaderList() { return callApi('getKaderList', {}, 'GET'); }
 export function addKader(params) { return callApi('addKader', params, 'POST'); }
 export function updateKader(params) { return callApi('updateKader', params, 'POST'); }
 export function deleteKader(id) { return callApi('deleteKader', { id }, 'POST'); }
 
+// ============================================================
+// INFO & USULAN
+// ============================================================
 export function getInfoList() { return callApi('getInfoList', {}, 'GET'); }
 export function addInfo(params) { return callApi('addInfo', params, 'POST'); }
 export function updateInfo(params) { return callApi('updateInfo', params, 'POST'); }
@@ -631,6 +811,9 @@ export function getUsulanList() { return callApi('getUsulanList', {}, 'GET'); }
 export function submitUsulan(params) { return callApi('submitUsulan', params, 'POST'); }
 export function updateUsulanStatus(id, status) { return callApi('updateUsulanStatus', { id, status }, 'POST'); }
 
+// ============================================================
+// ASSETS
+// ============================================================
 export function getAssetList() { return callApi('getAssetList', {}, 'GET'); }
 export function addAsset(params) { return callApi('addAsset', params, 'POST'); }
 export function updateAsset(params) { return callApi('updateAsset', params, 'POST'); }
@@ -648,14 +831,22 @@ export function verifyAssetPublicPassword(params) { return callApi('verifyAssetP
 export function setAssetPublicPassword(params) { return callApi('setAssetPublicPassword', params, 'POST'); }
 export function publishAllAssetsToPublic() { return callApi('publishAllAssetsToPublic', {}, 'POST'); }
 
+// ============================================================
+// DRIVE
+// ============================================================
 export function getDriveToken() { return callApi('getDriveToken', {}, 'GET'); }
 
+// ============================================================
+// CERTIFICATES
+// ============================================================
 export function getUploadedCertificates() { return callApi('getUploadedCertificates', {}, 'GET'); }
 export function getCertificateTemplates() { return callApi('getCertificateTemplates', {}, 'GET'); }
 export function addCertificateTemplateManual(params) { return callApi('addCertificateTemplateManual', params, 'POST'); }
 export function updateCertificateTemplate(params) { return callApi('updateCertificateTemplate', params, 'POST'); }
 export function deleteCertificateTemplate(id) { return callApi('deleteCertificateTemplate', { id }, 'POST'); }
-export function generateCertificateForParticipant(templateId, pesertaId) { return callApi('generateCertificateForParticipant', { templateId, pesertaId }, 'POST'); }
+export function generateCertificateForParticipant(templateId, pesertaId) {
+  return callApi('generateCertificateForParticipant', { templateId, pesertaId }, 'POST');
+}
 export function generateCertificates(params) { return callApi('generateCertificates', params, 'POST'); }
 export function uploadManualCertificate(params) { return callApi('uploadManualCertificate', params, 'POST'); }
 export function deleteCertificate(id) { return callApi('deleteCertificate', { id }, 'POST'); }
@@ -664,57 +855,291 @@ export function addCertPreset(params) { return callApi('addCertPreset', params, 
 export function updateCertPreset(params) { return callApi('updateCertPreset', params, 'POST'); }
 export function deleteCertPreset(id) { return callApi('deleteCertPreset', { id }, 'POST'); }
 export function listCertificateLayouts() { return callApi('listCertificateLayouts', {}, 'GET'); }
-export function saveCertificateLayout(nama, data_json, id) { return callApi('saveCertificateLayout', { nama, data_json, id }, 'POST'); }
-export function getCertificateLayout(identifier) { const p = (typeof identifier === 'object') ? identifier : { nama: identifier }; return callApi('getCertificateLayout', p, 'GET'); }
+export function saveCertificateLayout(nama, data_json, id) {
+  return callApi('saveCertificateLayout', { nama, data_json, id }, 'POST');
+}
+export function getCertificateLayout(identifier) {
+  const p = (typeof identifier === 'object') ? identifier : { nama: identifier };
+  return callApi('getCertificateLayout', p, 'GET');
+}
 export function verifyCertificate(nomor) { return callApi('verifyCertificate', { nomor }, 'GET'); }
 export function getNextCertificateNumber() { return callApi('getNextCertificateNumber', {}, 'GET'); }
 
-export function getAllDigitalApprovals() { return callApi('getAllDigitalApprovals', {}, 'GET'); }
-export function bulkGenerateTTD(params) { return callApi('bulkGenerateTTD', params || {}, 'POST'); }
-export function submitDigitalSignature(role, nama, signature, password, peserta_nama, kegunaan) { return callApi('submitDigitalSignature', { role, nama, signature, password, peserta_nama, kegunaan }, 'POST'); }
-export function getDigitalApproval(role) { return callApi('getDigitalApproval', { role }, 'GET'); }
-export function deleteDigitalApprovalByPeserta(peserta_nama) { return callApi('deleteDigitalApprovalByPeserta', { peserta_nama }, 'POST'); }
-export function getSignPasswords() { return callApi('getSignPasswords', {}, 'GET'); }
-export function updateSignPassword(role, newPassword) { return callApi('updateSignPassword', { role, newPassword }, 'POST'); }
-export function verifySignPassword(role, password) { return callApi('verifySignPassword', { role, password }, 'POST'); }
-export function bulkSignForRole(role, nama, signature, password, filterPac, kegunaan) { return callApi('bulkSignForRole', { role, nama, signature, password, filterPac: filterPac || '', kegunaan: kegunaan || 'Untuk verifikasi sertifikat PKD' }, 'POST'); }
-export function getSignatureOrderStatus() { return callApi('getSignatureOrderStatus', {}, 'GET'); }
+// ============================================================
+// ⭐ DIGITAL SIGNATURE — FIXED & ROBUST
+// ============================================================
+export function getAllDigitalApprovals() {
+  return callApi('getAllDigitalApprovals', {}, 'GET');
+}
 
-export function addToSignatureQueue(pesertaNama, pesertaId, selectedBy, notes) { return callApi('addToSignatureQueue', { peserta_nama: pesertaNama, peserta_id: pesertaId || '', selected_by: selectedBy || 'ketua_pc', notes: notes || '' }, 'POST'); }
-export function addBulkToSignatureQueue(items, selectedBy) { return callApi('addBulkToSignatureQueue', { items: JSON.stringify(items || []), selected_by: selectedBy || 'ketua_pc' }, 'POST'); }
-export function getSignatureQueue() { return callApi('getSignatureQueue', {}, 'GET'); }
-export function removeFromSignatureQueue(pesertaNama) { return callApi('removeFromSignatureQueue', { peserta_nama: pesertaNama }, 'POST'); }
-export function clearSignatureQueue() { return callApi('clearSignatureQueue', {}, 'POST'); }
+export function bulkGenerateTTD(params) {
+  return callApi('bulkGenerateTTD', params || {}, 'POST');
+}
 
+/**
+ * Submit single digital signature.
+ * FIX: tambah peserta_id dan kegunaan untuk matching robust.
+ */
+export function submitDigitalSignature(
+  role, nama, signature, password, peserta_nama, kegunaan, peserta_id
+) {
+  return callApi('submitDigitalSignature', {
+    role,
+    nama,
+    signature,
+    password,
+    peserta_nama: peserta_nama || '',
+    peserta_id: peserta_id || '',
+    kegunaan: kegunaan || 'Untuk verifikasi sertifikat PKD',
+  }, 'POST');
+}
+
+export function getDigitalApproval(role) {
+  return callApi('getDigitalApproval', { role }, 'GET');
+}
+
+export function deleteDigitalApprovalByPeserta(peserta_nama) {
+  return callApi('deleteDigitalApprovalByPeserta', { peserta_nama }, 'POST');
+}
+
+export function getSignPasswords() {
+  return callApi('getSignPasswords', {}, 'GET');
+}
+
+export function updateSignPassword(role, newPassword) {
+  return callApi('updateSignPassword', { role, newPassword }, 'POST');
+}
+
+/**
+ * Verify password TTD untuk role tertentu.
+ * FIX: normalisasi response — backend bisa return { valid } atau { success }.
+ */
+export async function verifySignPassword(role, password) {
+  if (!role || !ALLOWED_SIGN_ROLES.includes(role)) {
+    return { success: false, error: 'Role tidak valid' };
+  }
+  if (!password) {
+    return { success: false, error: 'Password wajib diisi' };
+  }
+
+  const res = await callApi('verifySignPassword', { role, password }, 'POST');
+
+  // Normalisasi: jika backend return { valid: true/false }
+  if (res && res.valid === true) return { success: true, valid: true };
+  if (res && res.valid === false) return { success: false, valid: false, error: res.error || 'Password salah' };
+
+  // Jika backend return { success: true/false } (standar)
+  if (res && typeof res.success === 'boolean') return res;
+
+  // Jika backend return data langsung
+  if (res && res.data && typeof res.data === 'object') {
+    if (res.data.valid === true) return { success: true, valid: true };
+    if (res.data.valid === false) return { success: false, valid: false, error: res.data.error || 'Password salah' };
+  }
+
+  return { success: false, error: (res && res.error) || 'Gagal verifikasi password' };
+}
+
+/**
+ * Bulk sign untuk role (Ketua PC / Sekretaris / Instruktur).
+ * FIX UTAMA:
+ * - Terima peserta_names & peserta_ids eksplisit (fix "Daftar peserta kosong")
+ * - filterPac (lokasi PKD) tetap didukung
+ * - Kirim semua parameter dalam bentuk JSON string agar GAS bisa parse
+ */
+export function bulkSignForRole(
+  role,
+  nama,
+  signature,
+  password,
+  filterPac,
+  kegunaan,
+  pesertaNames,
+  pesertaIds
+) {
+  // Validasi minimal
+  if (!role || !ALLOWED_SIGN_ROLES.includes(role)) {
+    return Promise.resolve({ success: false, error: 'Role tidak valid' });
+  }
+  if (!nama) {
+    return Promise.resolve({ success: false, error: 'Nama penanda tangan wajib diisi' });
+  }
+  if (!signature || String(signature).indexOf('data:image/') !== 0) {
+    return Promise.resolve({ success: false, error: 'Data tanda tangan tidak valid' });
+  }
+  if (!password) {
+    return Promise.resolve({ success: false, error: 'Password wajib diisi' });
+  }
+
+  const hasFilter = Boolean(filterPac);
+  const hasNames = Array.isArray(pesertaNames) && pesertaNames.length > 0;
+  const hasIds = Array.isArray(pesertaIds) && pesertaIds.length > 0;
+
+  if (!hasFilter && !hasNames && !hasIds) {
+    return Promise.resolve({
+      success: false,
+      error: 'Target peserta kosong. Sertakan filter lokasi atau daftar peserta.',
+    });
+  }
+
+  const params = {
+    role,
+    nama,
+    signature,
+    password,
+    filterPac: filterPac || '',
+    kegunaan: kegunaan || 'Untuk verifikasi sertifikat PKD',
+  };
+
+  if (hasNames) params.peserta_names = JSON.stringify(pesertaNames);
+  if (hasIds) params.peserta_ids = JSON.stringify(pesertaIds.map(String));
+
+  return callApi('bulkSignForRole', params, 'POST');
+}
+
+/**
+ * Ambil status urutan TTD semua peserta.
+ * FIX: normalisasi response menjadi map { nama_key: { ketua_pc, sekretaris, instruktur } }.
+ */
+export async function getSignatureOrderStatus() {
+  const res = await callApi('getSignatureOrderStatus', {}, 'GET');
+
+  // Normalisasi bentuk data
+  let rawData = {};
+  if (res && res.success && res.data && typeof res.data === 'object') {
+    rawData = res.data;
+  } else if (res && typeof res === 'object' && !Array.isArray(res) && !('success' in res)) {
+    rawData = res;
+  } else if (res && Array.isArray(res.data)) {
+    // Jika backend return array, konversi ke map
+    const map = {};
+    res.data.forEach(row => {
+      if (row && row.peserta_nama) {
+        map[row.peserta_nama] = {
+          ketua_pc: Boolean(row.ketua_pc),
+          sekretaris: Boolean(row.sekretaris),
+          instruktur: Boolean(row.instruktur),
+        };
+      }
+    });
+    return { success: true, data: map };
+  }
+
+  return { success: true, data: rawData };
+}
+
+/**
+ * Queue peserta untuk TTD.
+ * FIX: normalisasi array response.
+ */
+export async function getSignatureQueue() {
+  const res = await callApi('getSignatureQueue', {}, 'GET');
+
+  let list = [];
+  if (res && res.success && Array.isArray(res.data)) {
+    list = res.data;
+  } else if (Array.isArray(res)) {
+    list = res;
+  } else if (res && res.data && Array.isArray(res.data.data)) {
+    list = res.data.data;
+  }
+
+  return { success: true, data: list };
+}
+
+export function addToSignatureQueue(pesertaNama, pesertaId, selectedBy, notes) {
+  return callApi('addToSignatureQueue', {
+    peserta_nama: pesertaNama,
+    peserta_id: pesertaId || '',
+    selected_by: selectedBy || 'ketua_pc',
+    notes: notes || '',
+  }, 'POST');
+}
+
+export function addBulkToSignatureQueue(items, selectedBy) {
+  return callApi('addBulkToSignatureQueue', {
+    items: JSON.stringify(items || []),
+    selected_by: selectedBy || 'ketua_pc',
+  }, 'POST');
+}
+
+export function removeFromSignatureQueue(pesertaNama) {
+  return callApi('removeFromSignatureQueue', { peserta_nama: pesertaNama }, 'POST');
+}
+
+export function clearSignatureQueue() {
+  return callApi('clearSignatureQueue', {}, 'POST');
+}
+
+// ============================================================
+// TIM INSTRUKTUR
+// ============================================================
 export function getTimInstrukturList() { return callApi('getTimInstrukturList', {}, 'GET'); }
 export function addTimInstruktur(params) { return callApi('addTimInstruktur', params, 'POST'); }
 export function updateTimInstruktur(params) { return callApi('updateTimInstruktur', params, 'POST'); }
 export function deleteTimInstruktur(id) { return callApi('deleteTimInstruktur', { id }, 'POST'); }
 export function reorderTimInstruktur(orders) { return callApi('reorderTimInstruktur', { orders }, 'POST'); }
 
-export function getRTLTasks(pesertaIdOrParams) { return callApi('getRTLTasks', toParams(pesertaIdOrParams, 'pesertaId'), 'GET'); }
+// ============================================================
+// RTL
+// ============================================================
+export function getRTLTasks(pesertaIdOrParams) {
+  return callApi('getRTLTasks', toParams(pesertaIdOrParams, 'pesertaId'), 'GET');
+}
 export function addRTLTask(params) { return callApi('addRTLTask', params, 'POST'); }
 export function updateRTLTask(params) { return callApi('updateRTLTask', params, 'POST'); }
 export function deleteRTLTask(id) { return callApi('deleteRTLTask', { id }, 'POST'); }
 export function approveRTLTask(id) { return callApi('approveRTLTask', { id }, 'POST'); }
-export function approveAllRTL(pesertaIdOrParams) { return callApi('approveAllRTL', toParams(pesertaIdOrParams, 'pesertaId'), 'POST'); }
-export function getRTLStatus(pesertaIdOrParams) { return callApi('getRTLStatus', toParams(pesertaIdOrParams, 'pesertaId'), 'GET'); }
-export function submitRTLAttachment(taskId, fileData, fileName) { return callApi('submitRTLAttachment', { taskId, fileData, fileName }, 'POST'); }
-export function getRTLAttachments(taskId) { return callApi('getRTLAttachments', { taskId }, 'GET'); }
+export function approveAllRTL(pesertaIdOrParams) {
+  return callApi('approveAllRTL', toParams(pesertaIdOrParams, 'pesertaId'), 'POST');
+}
+export function getRTLStatus(pesertaIdOrParams) {
+  return callApi('getRTLStatus', toParams(pesertaIdOrParams, 'pesertaId'), 'GET');
+}
+export function submitRTLAttachment(taskId, fileData, fileName) {
+  return callApi('submitRTLAttachment', { taskId, fileData, fileName }, 'POST');
+}
+export function getRTLAttachments(taskId) {
+  return callApi('getRTLAttachments', { taskId }, 'GET');
+}
 
+// ============================================================
+// ANGKATAN / LOKASI PKD
+// ============================================================
 export function getAngkatanPKDList() { return callApi('getAngkatanPKDList', {}, 'GET'); }
 export function getAngkatanPKDWithCount() { return callApi('getAngkatanPKDWithCount', {}, 'GET'); }
-export function getAngkatanDetail(namaOrId) { const params = {}; const str = String(namaOrId || '').trim(); if (/^\d+$/.test(str)) { params.id = str; params.lokasiId = str; } else { params.nama = str; } return callApi('getAngkatanDetail', params, 'GET'); }
-export function addAngkatanPKD(nama, tahun, status, lokasi, tglMulai, tglSelesai) { return callApi('addAngkatanPKD', { nama: String(nama || '').trim(), tahun: tahun || new Date().getFullYear(), status: status || 'aktif', lokasi: lokasi || String(nama || '').trim(), tanggal_mulai: tglMulai || '', tanggal_selesai: tglSelesai || '' }, 'POST'); }
+export function getAngkatanDetail(namaOrId) {
+  const params = {};
+  const str = String(namaOrId || '').trim();
+  if (/^\d+$/.test(str)) { params.id = str; params.lokasiId = str; }
+  else { params.nama = str; }
+  return callApi('getAngkatanDetail', params, 'GET');
+}
+export function addAngkatanPKD(nama, tahun, status, lokasi, tglMulai, tglSelesai) {
+  return callApi('addAngkatanPKD', {
+    nama: String(nama || '').trim(),
+    tahun: tahun || new Date().getFullYear(),
+    status: status || 'aktif',
+    lokasi: lokasi || String(nama || '').trim(),
+    tanggal_mulai: tglMulai || '',
+    tanggal_selesai: tglSelesai || '',
+  }, 'POST');
+}
 export function updateAngkatanPKD(data) { return callApi('updateAngkatanPKD', data, 'POST'); }
 export function deleteAngkatanPKD(id) { return callApi('deleteAngkatanPKD', { id }, 'POST'); }
+
 export const getLokasiPKDList = getAngkatanPKDList;
 export const getLokasiPKDWithCount = getAngkatanPKDWithCount;
 export const addLokasiPKD = (nama) => addAngkatanPKD(nama);
 export const deleteLokasiPKD = deleteAngkatanPKD;
 
+// ============================================================
+// MEMBER
+// ============================================================
 export function getMemberData(username) { return callApi('getMemberData', { username }, 'GET'); }
-export function updateMemberProfile(username, data) { return callApi('updateMemberProfile', { username, ...data }, 'POST'); }
+export function updateMemberProfile(username, data) {
+  return callApi('updateMemberProfile', { username, ...data }, 'POST');
+}
 export function getMemberSkrining(params) { return callApi('getMemberSkrining', params, 'GET'); }
 export function getMemberAbsensi(params) { return callApi('getMemberAbsensi', params, 'GET'); }
 export function getMemberSertifikat(params) { return callApi('getMemberSertifikat', params, 'GET'); }
@@ -722,6 +1147,9 @@ export function getMemberUsername(params) { return callApi('getMemberUsername', 
 export function verifyMemberForgot(params) { return callApi('verifyMemberForgot', params, 'GET'); }
 export function resetMemberPassword(params) { return callApi('resetMemberPassword', params, 'POST'); }
 
+// ============================================================
+// SETTINGS
+// ============================================================
 export function getQuizSettings() { return callApi('getQuizSettings', {}, 'GET'); }
 export function setQuizSettings(params) { return callApi('setQuizSettings', params, 'POST'); }
 export function saveQuizSettings(params) { return callApi('saveQuizSettings', params, 'POST'); }
@@ -737,16 +1165,46 @@ export function getRealtimeSetting() { return callApi('getRealtimeSetting', {}, 
 export function setRealtimeSetting(enabled) { return callApi('setRealtimeSetting', { enabled }, 'POST'); }
 export function getDashboardStats() { return callApi('getDashboardStats', {}, 'GET'); }
 
-export function submitKontak(nama, email, pesan, username, role, ip) { return callApi('submitKontak', { nama, email, pesan, username, role, ip }, 'POST'); }
+// ============================================================
+// MISC
+// ============================================================
+export function submitKontak(nama, email, pesan, username, role, ip) {
+  return callApi('submitKontak', { nama, email, pesan, username, role, ip }, 'POST');
+}
 export function migrateSettingsBooleans() { return callApi('migrateSettingsBooleans', {}, 'POST'); }
-export function debugVerifyPassword(username, password) { return callApi('debugVerifyPassword', { username, password }, 'GET'); }
+export function debugVerifyPassword(username, password) {
+  return callApi('debugVerifyPassword', { username, password }, 'GET');
+}
 export function auditAllPasswords() { return callApi('auditAllPasswords', {}, 'GET'); }
 export function repairHashes(params) { return callApi('repairHashes', params, 'POST'); }
 
-export async function getSesiAbsenById(id) { const res = await getSesiAbsen(); const list = Array.isArray(res) ? res : (res?.data || []); return list.find(s => String(s.id) === String(id)) || null; }
-export async function getPesertaByStatus(status) { return await getPesertaList({ status }); }
-export function unreadNotifCount() { try { const raw = safeLocalGet('pkd_notif_read_ids'); if (!raw) return 0; const arr = JSON.parse(raw); return Array.isArray(arr) ? arr.length : 0; } catch (e) { return 0; } }
+export async function getSesiAbsenById(id) {
+  const res = await getSesiAbsen();
+  const list = Array.isArray(res) ? res : (res?.data || []);
+  return list.find(s => String(s.id) === String(id)) || null;
+}
 
-if (typeof document !== 'undefined') { try { loadAuthState(); } catch (e) { console.warn('[API] Auto-init loadAuthState failed:', e); } }
+export async function getPesertaByStatus(status) {
+  return await getPesertaList({ status });
+}
 
-console.log(`%c API v28.5.3 — Superadmin Fix Edition `, 'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;');
+export function unreadNotifCount() {
+  try {
+    const raw = safeLocalGet('pkd_notif_read_ids');
+    if (!raw) return 0;
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.length : 0;
+  } catch (e) { return 0; }
+}
+
+// ============================================================
+// AUTO-INIT
+// ============================================================
+if (typeof document !== 'undefined') {
+  try { loadAuthState(); } catch (e) { console.warn('[API] Auto-init loadAuthState failed:', e); }
+}
+
+console.log(
+  `%c API v29.0.0 — TTD Bertingkat Ready ✅ `,
+  'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
+);
