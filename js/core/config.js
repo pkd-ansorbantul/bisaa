@@ -2,7 +2,7 @@
 // js/core/config.js — v28.5.3 SUPERADMIN FIX EDITION
 // ============================================================
 
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbz23f_N5CsaHiwNYtpW0ScsCvN9j2mSb7IsSeyAjDqrlOE28vUUbf4hbr-Zm-DFCNlCww/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzgMb6CY2JpbqT2miupvEmofWSGED5FVdX4TkKN7cJSTgfaSA_xFCeSvQAjFXb5J_osCA/exec';
 const FALLBACK_SCRIPT_URL = '';
 
 const BASE_PATH = '/bisaa/';

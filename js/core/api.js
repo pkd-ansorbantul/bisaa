@@ -2,6 +2,7 @@
 // js/core/api.js — v30.0.3 FULL FIX (GAS Compatible)
 // ============================================================
 // ✅ Semua menu berfungsi tanpa error
+// ✅ getBootstrapData & getPublicBootstrap diekspor eksplisit
 // ✅ Timeout TTD (25s), Queue (25s), & Bulk (45s) selaras dengan 01_Core_Router.gs v30.0.3
 // ✅ TTD bertingkat robust (Ketua PC → Sekretaris → Instruktur)
 // ✅ SignatureQueue & addBulkToSignatureQueue anti-collapse & anti-timeout
@@ -887,9 +888,6 @@ export function bulkGenerateTTD(params) {
   return callApi('bulkGenerateTTD', params || {}, 'POST', BULK_TIMEOUT_MS);
 }
 
-/**
- * Submit single digital signature.
- */
 export function submitDigitalSignature(
   role, nama, signature, password, peserta_nama, kegunaan, peserta_id
 ) {
@@ -920,10 +918,6 @@ export function updateSignPassword(role, newPassword) {
   return callApi('updateSignPassword', { role, newPassword }, 'POST', TTD_TIMEOUT_MS);
 }
 
-/**
- * Verify password TTD untuk role tertentu.
- * Normalisasi { valid } / { success } / { data: { valid } }.
- */
 export async function verifySignPassword(role, password) {
   if (!role || !ALLOWED_SIGN_ROLES.includes(role)) {
     return { success: false, valid: false, error: 'Role tidak valid' };
@@ -946,10 +940,6 @@ export async function verifySignPassword(role, password) {
   return { success: false, valid: false, error: (res && res.error) || 'Gagal verifikasi password' };
 }
 
-/**
- * Bulk sign untuk role (Ketua PC / Sekretaris / Instruktur).
- * Kirim peserta_names & peserta_ids eksplisit (JSON string).
- */
 export function bulkSignForRole(
   role,
   nama,
@@ -999,10 +989,6 @@ export function bulkSignForRole(
   return callApi('bulkSignForRole', params, 'POST', BULK_TIMEOUT_MS);
 }
 
-/**
- * Ambil status urutan TTD semua peserta.
- * Normalisasi map { nama_key: { ketua_pc, sekretaris, instruktur } }.
- */
 export async function getSignatureOrderStatus() {
   const res = await callApi('getSignatureOrderStatus', {}, 'GET', TTD_TIMEOUT_MS);
 
@@ -1028,9 +1014,6 @@ export async function getSignatureOrderStatus() {
   return { success: true, data: rawData };
 }
 
-/**
- * Ambil data TTD lengkap untuk 1 peserta (untuk QR / sertifikat).
- */
 export async function getSignatureFullByPeserta(pesertaNamaOrParams) {
   const params = (typeof pesertaNamaOrParams === 'object')
     ? (pesertaNamaOrParams || {})
@@ -1051,25 +1034,18 @@ export async function getSignatureFullByPeserta(pesertaNamaOrParams) {
 // ⭐ SIGNATURE QUEUE — v30.0.3 (ROBUST — NO SILENT DROP)
 // ============================================================
 
-/**
- * Ambil antrean TTD — defensive parsing, tidak pernah collapse 19→1.
- * Return: { success:true, data:[{peserta_nama, peserta_id, selected_by, selected_at, notes}] }
- */
 export async function getSignatureQueue() {
   try {
     const res = await callApi('getSignatureQueue', {}, 'GET', QUEUE_TIMEOUT_MS);
 
-    // Normalisasi: dukung beberapa bentuk payload GAS
     let list = [];
     if (Array.isArray(res)) list = res;
     else if (res && Array.isArray(res.data)) list = res.data;
     else if (res && res.data && Array.isArray(res.data.data)) list = res.data.data;
     else if (res && res.data && typeof res.data === 'object') {
-      // Kadang GAS mengembalikan {data: {0:{...}, 1:{...}}}
       list = Object.keys(res.data).map(k => res.data[k]);
     }
 
-    // Normalisasi field — JANGAN filter berdasarkan nama kecuali kosong total
     const normalized = list.map(item => ({
       peserta_nama: String(item.peserta_nama || item.nama || item.nama_peserta || '').trim(),
       peserta_id:   String(item.peserta_id   || item.id   || ''),
@@ -1078,7 +1054,6 @@ export async function getSignatureQueue() {
       notes:        String(item.notes        || ''),
     }));
 
-    // Hanya buang yang benar-benar tanpa nama (baris kosong di sheet)
     const cleaned = normalized.filter(x => x.peserta_nama);
 
     if (res && res.success === false) {
@@ -1098,9 +1073,6 @@ export async function getSignatureQueue() {
   }
 }
 
-/**
- * Tambah satu peserta ke antrean.
- */
 export function addToSignatureQueue(pesertaNama, pesertaId, selectedBy, notes) {
   return callApi('addToSignatureQueue', {
     peserta_nama: pesertaNama,
@@ -1110,11 +1082,6 @@ export function addToSignatureQueue(pesertaNama, pesertaId, selectedBy, notes) {
   }, 'POST', QUEUE_TIMEOUT_MS);
 }
 
-/**
- * Tambah banyak peserta ke antrean.
- * Normalisasi items: terima {peserta_nama|nama, peserta_id|id, notes}.
- * Return: { success:true, data:{ added, skipped, total_items } }
- */
 export async function addBulkToSignatureQueue(items, selectedBy) {
   const normalized = (Array.isArray(items) ? items : []).map(it => ({
     peserta_nama: String(it.peserta_nama || it.nama || '').trim(),
@@ -1145,17 +1112,10 @@ export async function addBulkToSignatureQueue(items, selectedBy) {
   }
 }
 
-/**
- * Hapus satu peserta dari antrean.
- */
 export function removeFromSignatureQueue(pesertaNama) {
   return callApi('removeFromSignatureQueue', { peserta_nama: pesertaNama }, 'POST', QUEUE_TIMEOUT_MS);
 }
 
-/**
- * Kosongkan seluruh antrean.
- * Return: { success:true, data:{ cleared:true, removed:N } }
- */
 export function clearSignatureQueue() {
   return callApi('clearSignatureQueue', {}, 'POST', QUEUE_TIMEOUT_MS);
 }
