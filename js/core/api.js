@@ -1,13 +1,13 @@
 // ============================================================
-// js/core/api.js — v30.0.2 FULL FIX (GAS Compatible)
+// js/core/api.js — v30.0.3 FULL FIX (GAS Compatible)
 // ============================================================
 // ✅ Semua menu berfungsi tanpa error
-// ✅ Timeout TTD (25s), Queue (25s), & Bulk (45s) selaras dengan 01_Core_Router.gs v30.0.2
+// ✅ Timeout TTD (25s), Queue (25s), & Bulk (45s) selaras dengan 01_Core_Router.gs v30.0.3
 // ✅ TTD bertingkat robust (Ketua PC → Sekretaris → Instruktur)
-// ✅ SignatureQueue & addBulkToSignatureQueue anti-timeout
+// ✅ SignatureQueue & addBulkToSignatureQueue anti-collapse & anti-timeout
 // ✅ Normalisasi response konsisten (array/object/data)
 // ✅ Retry + circuit breaker + dedup GET
-// ✅ Zero regression dari v30.0.0
+// ✅ Zero regression dari v30.0.2
 // ============================================================
 
 import {
@@ -27,7 +27,7 @@ const DEDUP_WINDOW_MS = 500;
 
 const ALLOWED_SIGN_ROLES = ['ketua_pc', 'sekretaris', 'instruktur'];
 
-// Timeout khusus (ms) — disinkronkan dengan 01_Core_Router.gs v30.0.2 & tanda-tangan.js v48.0.0
+// Timeout khusus (ms) — disinkronkan dengan 01_Core_Router.gs v30.0.3
 const TTD_TIMEOUT_MS   = 25000;
 const QUEUE_TIMEOUT_MS = 25000;
 const BULK_TIMEOUT_MS  = 45000;
@@ -877,7 +877,7 @@ export function verifyCertificate(nomor) { return callApi('verifyCertificate', {
 export function getNextCertificateNumber() { return callApi('getNextCertificateNumber', {}, 'GET'); }
 
 // ============================================================
-// ⭐ DIGITAL SIGNATURE — v30.0.2 ROBUST (TIMEOUT SYNCED)
+// ⭐ DIGITAL SIGNATURE — v30.0.3 ROBUST (TIMEOUT SYNCED)
 // ============================================================
 export function getAllDigitalApprovals() {
   return callApi('getAllDigitalApprovals', {}, 'GET', TTD_TIMEOUT_MS);
@@ -1047,37 +1047,60 @@ export async function getSignatureFullByPeserta(pesertaNamaOrParams) {
   }
 }
 
+// ============================================================
+// ⭐ SIGNATURE QUEUE — v30.0.3 (ROBUST — NO SILENT DROP)
+// ============================================================
+
 /**
- * Queue peserta untuk TTD.
- * Anti-throw: return { success:false, data:[] } jika timeout.
+ * Ambil antrean TTD — defensive parsing, tidak pernah collapse 19→1.
+ * Return: { success:true, data:[{peserta_nama, peserta_id, selected_by, selected_at, notes}] }
  */
 export async function getSignatureQueue() {
   try {
     const res = await callApi('getSignatureQueue', {}, 'GET', QUEUE_TIMEOUT_MS);
 
+    // Normalisasi: dukung beberapa bentuk payload GAS
     let list = [];
-    if (res && res.success && Array.isArray(res.data)) list = res.data;
-    else if (Array.isArray(res)) list = res;
+    if (Array.isArray(res)) list = res;
+    else if (res && Array.isArray(res.data)) list = res.data;
     else if (res && res.data && Array.isArray(res.data.data)) list = res.data.data;
+    else if (res && res.data && typeof res.data === 'object') {
+      // Kadang GAS mengembalikan {data: {0:{...}, 1:{...}}}
+      list = Object.keys(res.data).map(k => res.data[k]);
+    }
 
-    // Normalisasi field peserta_nama / nama
-    list = list.map(item => ({
-      peserta_nama: item.peserta_nama || item.nama || '',
-      peserta_id:   item.peserta_id   || item.id   || '',
-      selected_by:  item.selected_by  || 'ketua_pc',
-      selected_at:  item.selected_at  || '',
-      notes:        item.notes        || '',
-    })).filter(x => x.peserta_nama);
+    // Normalisasi field — JANGAN filter berdasarkan nama kecuali kosong total
+    const normalized = list.map(item => ({
+      peserta_nama: String(item.peserta_nama || item.nama || item.nama_peserta || '').trim(),
+      peserta_id:   String(item.peserta_id   || item.id   || ''),
+      selected_by:  String(item.selected_by  || 'ketua_pc'),
+      selected_at:  String(item.selected_at  || ''),
+      notes:        String(item.notes        || ''),
+    }));
+
+    // Hanya buang yang benar-benar tanpa nama (baris kosong di sheet)
+    const cleaned = normalized.filter(x => x.peserta_nama);
 
     if (res && res.success === false) {
-      return { success: false, data: list, error: res.error || 'Gagal ambil antrean', _errorType: res._errorType };
+      return {
+        success: false,
+        data: cleaned,
+        error: res.error || 'Gagal ambil antrean',
+        _errorType: res._errorType,
+      };
     }
-    return { success: true, data: list };
+
+    console.log(`[Queue] loaded ${cleaned.length} peserta:`, cleaned.map(x => x.peserta_nama));
+    return { success: true, data: cleaned };
   } catch (e) {
+    console.error('[Queue] error:', e);
     return { success: false, data: [], error: e.message || 'Timeout API Antrean' };
   }
 }
 
+/**
+ * Tambah satu peserta ke antrean.
+ */
 export function addToSignatureQueue(pesertaNama, pesertaId, selectedBy, notes) {
   return callApi('addToSignatureQueue', {
     peserta_nama: pesertaNama,
@@ -1090,13 +1113,14 @@ export function addToSignatureQueue(pesertaNama, pesertaId, selectedBy, notes) {
 /**
  * Tambah banyak peserta ke antrean.
  * Normalisasi items: terima {peserta_nama|nama, peserta_id|id, notes}.
+ * Return: { success:true, data:{ added, skipped, total_items } }
  */
 export async function addBulkToSignatureQueue(items, selectedBy) {
   const normalized = (Array.isArray(items) ? items : []).map(it => ({
-    peserta_nama: it.peserta_nama || it.nama || '',
+    peserta_nama: String(it.peserta_nama || it.nama || '').trim(),
     peserta_id:   String(it.peserta_id || it.id || ''),
-    selected_by:  it.selected_by || selectedBy || 'ketua_pc',
-    notes:        it.notes || '',
+    selected_by:  String(it.selected_by || selectedBy || 'ketua_pc'),
+    notes:        String(it.notes || ''),
   })).filter(x => x.peserta_nama);
 
   if (normalized.length === 0) {
@@ -1109,17 +1133,29 @@ export async function addBulkToSignatureQueue(items, selectedBy) {
       selected_by: selectedBy || 'ketua_pc',
     }, 'POST', BULK_TIMEOUT_MS);
 
-    if (res && typeof res === 'object') return res;
+    if (res && typeof res === 'object') {
+      if (res.success && res.data) {
+        console.log(`[Queue] bulk added: ${res.data.added}, skipped: ${res.data.skipped}, total: ${res.data.total_items}`);
+      }
+      return res;
+    }
     return { success: true, data: res };
   } catch (e) {
     return { success: false, error: e.message || 'Timeout tambah antrean' };
   }
 }
 
+/**
+ * Hapus satu peserta dari antrean.
+ */
 export function removeFromSignatureQueue(pesertaNama) {
   return callApi('removeFromSignatureQueue', { peserta_nama: pesertaNama }, 'POST', QUEUE_TIMEOUT_MS);
 }
 
+/**
+ * Kosongkan seluruh antrean.
+ * Return: { success:true, data:{ cleared:true, removed:N } }
+ */
 export function clearSignatureQueue() {
   return callApi('clearSignatureQueue', {}, 'POST', QUEUE_TIMEOUT_MS);
 }
@@ -1271,6 +1307,6 @@ if (typeof document !== 'undefined') {
 }
 
 console.log(
-  `%c API v30.0.2 — FULL FIX TTD Bertingkat & Anti-Timeout Ready ✅ `,
+  `%c API v30.0.3 — FULL FIX TTD Bertingkat & SignatureQueue Robust Ready ✅ `,
   'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
 );
