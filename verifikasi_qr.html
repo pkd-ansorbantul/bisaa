@@ -177,6 +177,42 @@
       transform: translateY(-1px);
     }
 
+    /* ============ PERNYATAAN EKSPLISIT ============ */
+    .statement-box {
+      margin-top: 1rem;
+      padding: 1rem 1.25rem;
+      border-radius: 12px;
+      background: #f0fdf4;
+      border: 2px solid #16a34a;
+      font-size: 0.92rem;
+      line-height: 1.65;
+      color: #14532d;
+    }
+    .statement-box strong { font-weight: 700; }
+    .statement-box .statement-name {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #166534;
+      margin-bottom: 0.25rem;
+    }
+
+    /* ============ ROLE BADGE ============ */
+    .role-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.35rem 0.85rem;
+      border-radius: 9999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      margin-bottom: 0.75rem;
+    }
+    .role-badge.ketua_pc { background: #2563eb; color: #fff; }
+    .role-badge.sekretaris { background: #16a34a; color: #fff; }
+    .role-badge.instruktur { background: #7c3aed; color: #fff; }
+
     /* ============ LOADING ============ */
     .loading-state {
       text-align: center;
@@ -285,9 +321,12 @@
 
   <script type="module">
     // ============================================================
-    //   verifikasi_qr.html — v28.7.0 ROLE-SPECIFIC EDITION
-    //   - Jika URL ada ?role=xxx → HANYA tampilkan role tersebut
-    //   - Jika URL tanpa role → tampilkan semua role (TTD lengkap)
+    //   verifikasi_qr.html — v30.0.0 FULL FIX
+    //   - QR Ketua PC → "ditandatangani oleh Sahabat Ahmad Sidik selaku Ketua PC..."
+    //   - QR Sekretaris → "ditandatangani oleh Sahabat Fatolani selaku Sekretaris..."
+    //   - QR Instruktur → "ditandatangani oleh Sahabat Cahyo Galih Saputro selaku Instruktur..."
+    //   - Semua data dari DigitalApprovals (nama penanda, driveId, timestamp)
+    //   - Nama peserta, nomor, lokasi dari SertifikatGenerated
     // ============================================================
 
     import { callApi, escapeHtml } from '/bisaa/js/core/api.js';
@@ -313,6 +352,12 @@
       ketua_pc: '#2563eb',
       sekretaris: '#16a34a',
       instruktur: '#7c3aed',
+    };
+
+    const ROLE_JABATAN_MAP = {
+      ketua_pc: 'Ketua PC GP Ansor Kabupaten Bantul',
+      sekretaris: 'Sekretaris GP Ansor Kabupaten Bantul',
+      instruktur: 'Instruktur GP Ansor Kabupaten Bantul',
     };
 
     // ============================================================
@@ -351,141 +396,175 @@
     }
 
     // ============================================================
-    //   TTD ROW — info nama + waktu, TANPA gambar mentahan
+    //   FETCH TTD DATA — semua dari DigitalApprovals
+    //   Return: { ketua_pc: { nama, driveId, timestamp, kegunaan }, ... }
     // ============================================================
-    function renderTTDRow(roleKey, ttdData, highlight = false) {
-      const label = ROLE_LABEL_MAP[roleKey] || roleKey;
-      const icon = ROLE_ICON_MAP[roleKey] || 'bi-person';
-      const color = ROLE_COLOR_MAP[roleKey] || '#64748b';
+    async function fetchTTDForPeserta(namaPeserta) {
+      if (!namaPeserta) return {};
+      try {
+        const res = await callApi('getAllDigitalApprovals', {}, 'GET');
+        const all = (res && res.data) ? res.data : (Array.isArray(res) ? res : []);
+        const targetKey = normalizeKey(namaPeserta);
+        const filtered = all.filter(a => normalizeKey(a.peserta_nama) === targetKey);
 
-      // Belum TTD
-      if (!ttdData || !ttdData.driveId) {
-        return `
-          <div style="
-            display: flex; align-items: center; gap: 12px;
-            padding: 12px; border-radius: 12px;
-            background: #f8fafc; border: 1px dashed #cbd5e1;
-            margin-bottom: 10px; opacity: 0.75;
-          ">
-            <div style="
-              width: 44px; height: 44px; flex-shrink: 0;
-              border-radius: 10px; background: #e2e8f0;
-              display: flex; align-items: center; justify-content: center;
-              color: #94a3b8; font-size: 1.2rem;
-            ">
-              <i class="bi ${icon}" aria-hidden="true"></i>
-            </div>
-            <div style="flex: 1; min-width: 0;">
-              <div style="font-weight: 700; font-size: 0.9rem; color: #64748b;">
-                ${escapeHtml(label)}
-              </div>
-              <div style="font-size: 0.78rem; color: #94a3b8; font-style: italic;">
-                Belum ditandatangani
-              </div>
-            </div>
-          </div>`;
+        const roleMap = { ketua_pc: null, sekretaris: null, instruktur: null };
+        filtered.forEach(a => {
+          const role = String(a.role || '').toLowerCase().trim();
+          if (!roleMap.hasOwnProperty(role)) return;
+          const existing = roleMap[role];
+          if (!existing || new Date(a.timestamp) > new Date(existing.timestamp)) {
+            roleMap[role] = a;
+          }
+        });
+
+        return {
+          ketua_pc: roleMap.ketua_pc ? {
+            nama: roleMap.ketua_pc.nama,
+            driveId: roleMap.ketua_pc.driveId,
+            timestamp: roleMap.ketua_pc.timestamp,
+            kegunaan: roleMap.ketua_pc.kegunaan
+          } : null,
+          sekretaris: roleMap.sekretaris ? {
+            nama: roleMap.sekretaris.nama,
+            driveId: roleMap.sekretaris.driveId,
+            timestamp: roleMap.sekretaris.timestamp,
+            kegunaan: roleMap.sekretaris.kegunaan
+          } : null,
+          instruktur: roleMap.instruktur ? {
+            nama: roleMap.instruktur.nama,
+            driveId: roleMap.instruktur.driveId,
+            timestamp: roleMap.instruktur.timestamp,
+            kegunaan: roleMap.instruktur.kegunaan
+          } : null,
+        };
+      } catch (e) {
+        console.warn('[VerifikasiQR] fetchTTDForPeserta error:', e);
+        return {};
       }
-
-      // Sudah TTD
-      const safeNama = escapeHtml(ttdData.nama || '-');
-      const tanggal = formatTanggal(ttdData.timestamp);
-
-      const borderColor = highlight ? color : `${color}44`;
-      const bgColor = highlight ? `${color}0d` : '#fff';
-      const borderWidth = highlight ? '2px' : '1.5px';
-
-      return `
-        <div style="
-          display: flex; align-items: center; gap: 12px;
-          padding: 12px; border-radius: 12px;
-          background: ${bgColor}; border: ${borderWidth} solid ${borderColor};
-          margin-bottom: 10px;
-          box-shadow: 0 1px 3px rgba(0,0,0,0.04);
-        ">
-          <div style="
-            width: 44px; height: 44px; flex-shrink: 0;
-            border-radius: 10px; background: ${color}18;
-            display: flex; align-items: center; justify-content: center;
-            color: ${color}; font-size: 1.2rem;
-          ">
-            <i class="bi ${icon}" aria-hidden="true"></i>
-          </div>
-          <div style="flex: 1; min-width: 0;">
-            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 2px;">
-              <span style="
-                display: inline-flex; align-items: center; gap: 4px;
-                font-size: 0.7rem; font-weight: 700;
-                padding: 2px 8px; border-radius: 9999px;
-                background: ${color}18; color: ${color};
-                text-transform: uppercase; letter-spacing: 0.03em;
-              ">
-                <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
-                ${escapeHtml(label)}
-              </span>
-              ${highlight ? `
-                <span style="
-                  font-size: 0.65rem; font-weight: 700;
-                  padding: 2px 6px; border-radius: 9999px;
-                  background: #fef3c7; color: #92400e;
-                ">DIPINDAI</span>
-              ` : ''}
-            </div>
-            <div style="font-weight: 700; font-size: 0.92rem; color: #0f172a; margin-top: 2px;">
-              ${safeNama}
-            </div>
-            <div style="font-size: 0.72rem; color: #94a3b8; margin-top: 3px;">
-              <i class="bi bi-clock me-1" aria-hidden="true"></i>${escapeHtml(tanggal)}
-            </div>
-          </div>
-        </div>`;
     }
 
     // ============================================================
-    //   RENDER SUCCESS — Role-specific mode
+    //   TEMPLATE UNIFORM — dipakai untuk Ketua PC, Sekretaris, Instruktur
+    // ============================================================
+    function renderRoleSpecificTemplate({ roleKey, certData, ttdData }) {
+      const roleLabel = ROLE_LABEL_MAP[roleKey] || roleKey;
+      const roleJabatan = ROLE_JABATAN_MAP[roleKey] || roleLabel;
+      const roleIcon = ROLE_ICON_MAP[roleKey] || 'bi-person';
+      const roleColor = ROLE_COLOR_MAP[roleKey] || '#64748b';
+
+      const namaPeserta = escapeHtml(certData.nama_peserta || '-');
+      const nomor = escapeHtml(certData.nomor_sertifikat || '-');
+      const lokasi = escapeHtml(certData.lokasi || 'Kabupaten Bantul');
+      const pdfUrl = certData.pdf_url ? escapeHtml(certData.pdf_url) : '';
+
+      const namaPenanda = escapeHtml(ttdData.nama || '-');
+      const tanggalTTD = formatTanggal(ttdData.timestamp);
+
+      return `
+        <div class="result-box success">
+          <div class="result-title">
+            <i class="bi bi-patch-check-fill"></i>
+            TTD ${escapeHtml(roleLabel)} Terverifikasi
+          </div>
+
+          <!-- ROLE BADGE -->
+          <div class="role-badge" style="background: ${roleColor};">
+            <i class="bi ${roleIcon}" aria-hidden="true"></i>
+            ${escapeHtml(roleLabel)}
+          </div>
+
+          <!-- PERNYATAAN EKSPLISIT -->
+          <div class="statement-box" style="border-color: ${roleColor}; background: ${roleColor}0d;">
+            <div class="statement-name" style="color: ${roleColor};">
+              <i class="bi bi-vector-pen me-1" aria-hidden="true"></i>
+              ${namaPenanda}
+            </div>
+            <div>
+              Nama dalam sheet <strong>DigitalApprovals</strong> ini sudah
+              <strong>ditandatangani secara digital</strong> oleh
+              <strong>Sahabat ${namaPenanda}</strong>
+              selaku <strong>${escapeHtml(roleJabatan)}</strong>.
+            </div>
+          </div>
+
+          <!-- INFO SERTIFIKAT -->
+          <div class="result-detail" style="margin-top: 1rem;">
+            <div class="row-line">
+              <span class="label">Nama Peserta</span>
+              <span class="value">${namaPeserta}</span>
+            </div>
+            <div class="row-line">
+              <span class="label">Nomor Sertifikat</span>
+              <span class="value"><code>${nomor}</code></span>
+            </div>
+            <div class="row-line">
+              <span class="label">Lokasi PKD</span>
+              <span class="value">${lokasi}</span>
+            </div>
+            <div class="row-line">
+              <span class="label">Tanggal TTD</span>
+              <span class="value">${escapeHtml(tanggalTTD)}</span>
+            </div>
+            <div class="row-line">
+              <span class="label">Ditandatangani Oleh</span>
+              <span class="value">${namaPenanda}</span>
+            </div>
+            <div class="row-line">
+              <span class="label">Jabatan</span>
+              <span class="value">${escapeHtml(roleJabatan)}</span>
+            </div>
+          </div>
+
+          ${pdfUrl ? `
+            <a href="${pdfUrl}" target="_blank" rel="noopener noreferrer"
+               class="result-action primary" style="margin-top: 16px;">
+              <i class="bi bi-download"></i> Unduh Sertifikat PDF
+            </a>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    // ============================================================
+    //   RENDER SUCCESS — dispatcher
     // ============================================================
     function renderSuccess(data, opts = {}) {
       const highlightRole = opts.highlightRole || null;
       const ttd = data.ttd || {};
 
-      const nama = escapeHtml(data.nama_peserta || '-');
-      const nomor = escapeHtml(data.nomor_sertifikat || '-');
-      const lokasi = escapeHtml(data.lokasi || 'Kabupaten Bantul');
-      const pengesahan = escapeHtml(data.pengesahan || 'Pengesahan PKD GP Ansor Kabupaten Bantul');
-      const tanggalTerbit = formatTanggalOnly(data.createdAt);
-      const pdfUrl = data.pdf_url ? escapeHtml(data.pdf_url) : '';
-
-      // ⭐ Tentukan apakah mode role-specific atau mode sertifikat lengkap
       const isRoleSpecific = !!highlightRole;
 
-      // ⭐ Cek TTD role yang diminta (untuk mode role-specific)
+      // ⭐ Cek TTD role yang diminta
       const targetTTD = isRoleSpecific ? ttd[highlightRole] : null;
       const roleSigned = !!(targetTTD && targetTTD.driveId);
 
-      // ⭐ Cek TTD lengkap (untuk mode sertifikat)
+      // ⭐ Cek TTD lengkap
       const ttdLengkap = !!(ttd.ketua_pc && ttd.ketua_pc.driveId &&
                              ttd.sekretaris && ttd.sekretaris.driveId &&
                              ttd.instruktur && ttd.instruktur.driveId);
 
-      // ⭐ Untuk mode role-specific: kalau role belum TTD → tampilkan not found
+      // ⭐ Mode role-specific: kalau role belum TTD → warning
       if (isRoleSpecific && !roleSigned) {
+        const roleLabel = ROLE_LABEL_MAP[highlightRole] || highlightRole;
         resultAreaEl.innerHTML = `
           <div class="result-box warning">
             <div class="result-title">
               <i class="bi bi-exclamation-triangle-fill"></i>
-              TTD ${escapeHtml(ROLE_LABEL_MAP[highlightRole])} Belum Ada
+              TTD ${escapeHtml(roleLabel)} Belum Ada
             </div>
             <p class="mb-0 small">
-              Tanda tangan <strong>${escapeHtml(ROLE_LABEL_MAP[highlightRole])}</strong>
-              untuk peserta <strong>${nama}</strong> belum tercatat di sistem.
+              Tanda tangan <strong>${escapeHtml(roleLabel)}</strong>
+              untuk peserta <strong>${escapeHtml(data.nama_peserta || '-')}</strong>
+              belum tercatat di sistem.
             </p>
             <div class="result-detail">
               <div class="row-line">
                 <span class="label">Nama Peserta</span>
-                <span class="value">${nama}</span>
+                <span class="value">${escapeHtml(data.nama_peserta || '-')}</span>
               </div>
               <div class="row-line">
                 <span class="label">Nomor Sertifikat</span>
-                <span class="value"><code>${nomor}</code></span>
+                <span class="value"><code>${escapeHtml(data.nomor_sertifikat || '-')}</code></span>
               </div>
             </div>
           </div>
@@ -494,83 +573,106 @@
         return;
       }
 
-      // ===== TITLE & SUBTITLE berdasarkan mode =====
-      const titleText = isRoleSpecific
-        ? `Verifikasi TTD ${ROLE_LABEL_MAP[highlightRole]}`
-        : 'Sertifikat Valid & Terverifikasi';
-
-      const subtitleText = isRoleSpecific
-        ? `Tanda tangan <strong>${ROLE_LABEL_MAP[highlightRole]}</strong> pada sertifikat ini <strong>SAH & TERDAFTAR</strong> di PKD GP Ansor Kabupaten Bantul.`
-        : `Sertifikat ini <strong>terdaftar dan sah</strong> dikeluarkan oleh <strong>PKD GP Ansor Kabupaten Bantul</strong>.`;
-
-      // ===== TTD SECTION =====
-      // ⭐ Mode role-specific: hanya tampilkan role tersebut
-      // ⭐ Mode sertifikat: tampilkan semua role
-      let ttdSectionHTML = '';
-      let ttdHeaderHTML = '';
-
-      if (isRoleSpecific) {
-        // Header khusus role tunggal
-        ttdHeaderHTML = `
-          <div style="
-            display: flex; align-items: center; justify-content: space-between;
-            gap: 8px; margin-bottom: 12px; flex-wrap: wrap;
-          ">
-            <h6 style="font-weight: 700; font-size: 0.9rem; margin: 0; color: #0f172a;">
-              <i class="bi bi-vector-pen me-1" style="color: #2563eb;" aria-hidden="true"></i>
-              Ditandatangani Oleh:
-            </h6>
-          </div>
-        `;
-        ttdSectionHTML = renderTTDRow(highlightRole, targetTTD, true);
-      } else {
-        // Header lengkap
-        ttdHeaderHTML = `
-          <div style="
-            display: flex; align-items: center; justify-content: space-between;
-            gap: 8px; margin-bottom: 12px; flex-wrap: wrap;
-          ">
-            <h6 style="font-weight: 700; font-size: 0.9rem; margin: 0; color: #0f172a;">
-              <i class="bi bi-vector-pen me-1" style="color: #2563eb;" aria-hidden="true"></i>
-              Sudah Ditandatangani Oleh:
-            </h6>
-            ${ttdLengkap
-              ? `<span style="
-                   display: inline-flex; align-items: center; gap: 4px;
-                   font-size: 0.7rem; font-weight: 700;
-                   padding: 3px 10px; border-radius: 9999px;
-                   background: #dcfce7; color: #166534;
-                 ">
-                   <i class="bi bi-patch-check-fill" aria-hidden="true"></i>
-                   TTD Lengkap
-                 </span>`
-              : `<span style="
-                   display: inline-flex; align-items: center; gap: 4px;
-                   font-size: 0.7rem; font-weight: 700;
-                   padding: 3px 10px; border-radius: 9999px;
-                   background: #fef3c7; color: #92400e;
-                 ">
-                   <i class="bi bi-hourglass-split" aria-hidden="true"></i>
-                   Belum Lengkap
-                 </span>`}
-          </div>
-        `;
-        ttdSectionHTML = `
-          ${renderTTDRow('ketua_pc', ttd.ketua_pc, false)}
-          ${renderTTDRow('sekretaris', ttd.sekretaris, false)}
-          ${renderTTDRow('instruktur', ttd.instruktur, false)}
-        `;
+      // ⭐ Mode role-specific → pakai template uniform
+      if (isRoleSpecific && roleSigned) {
+        resultAreaEl.innerHTML = renderRoleSpecificTemplate({
+          roleKey: highlightRole,
+          certData: data,
+          ttdData: targetTTD
+        });
+        showResult();
+        return;
       }
+
+      // ⭐ Mode sertifikat lengkap → semua role
+      const nama = escapeHtml(data.nama_peserta || '-');
+      const nomor = escapeHtml(data.nomor_sertifikat || '-');
+      const lokasi = escapeHtml(data.lokasi || 'Kabupaten Bantul');
+      const pengesahan = escapeHtml(data.pengesahan || 'Pengesahan PKD GP Ansor Kabupaten Bantul');
+      const tanggalTerbit = formatTanggalOnly(data.createdAt);
+      const pdfUrl = data.pdf_url ? escapeHtml(data.pdf_url) : '';
+
+      const renderRoleBlock = (roleKey, ttdData) => {
+        const label = ROLE_LABEL_MAP[roleKey] || roleKey;
+        const icon = ROLE_ICON_MAP[roleKey] || 'bi-person';
+        const color = ROLE_COLOR_MAP[roleKey] || '#64748b';
+
+        if (!ttdData || !ttdData.driveId) {
+          return `
+            <div style="
+              display: flex; align-items: center; gap: 12px;
+              padding: 12px; border-radius: 12px;
+              background: #f8fafc; border: 1px dashed #cbd5e1;
+              margin-bottom: 10px; opacity: 0.75;
+            ">
+              <div style="
+                width: 44px; height: 44px; flex-shrink: 0;
+                border-radius: 10px; background: #e2e8f0;
+                display: flex; align-items: center; justify-content: center;
+                color: #94a3b8; font-size: 1.2rem;
+              ">
+                <i class="bi ${icon}" aria-hidden="true"></i>
+              </div>
+              <div style="flex: 1; min-width: 0;">
+                <div style="font-weight: 700; font-size: 0.9rem; color: #64748b;">
+                  ${escapeHtml(label)}
+                </div>
+                <div style="font-size: 0.78rem; color: #94a3b8; font-style: italic;">
+                  Belum ditandatangani
+                </div>
+              </div>
+            </div>`;
+        }
+
+        const safeNama = escapeHtml(ttdData.nama || '-');
+        const tanggal = formatTanggal(ttdData.timestamp);
+
+        return `
+          <div style="
+            display: flex; align-items: center; gap: 12px;
+            padding: 12px; border-radius: 12px;
+            background: #fff; border: 1.5px solid ${color}44;
+            margin-bottom: 10px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+          ">
+            <div style="
+              width: 44px; height: 44px; flex-shrink: 0;
+              border-radius: 10px; background: ${color}18;
+              display: flex; align-items: center; justify-content: center;
+              color: ${color}; font-size: 1.2rem;
+            ">
+              <i class="bi ${icon}" aria-hidden="true"></i>
+            </div>
+            <div style="flex: 1; min-width: 0;">
+              <span style="
+                display: inline-flex; align-items: center; gap: 4px;
+                font-size: 0.7rem; font-weight: 700;
+                padding: 2px 8px; border-radius: 9999px;
+                background: ${color}18; color: ${color};
+                text-transform: uppercase; letter-spacing: 0.03em;
+                margin-bottom: 4px;
+              ">
+                <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+                ${escapeHtml(label)}
+              </span>
+              <div style="font-weight: 700; font-size: 0.92rem; color: #0f172a;">
+                ${safeNama}
+              </div>
+              <div style="font-size: 0.72rem; color: #94a3b8; margin-top: 3px;">
+                <i class="bi bi-clock me-1" aria-hidden="true"></i>${escapeHtml(tanggal)}
+              </div>
+            </div>
+          </div>`;
+      };
 
       resultAreaEl.innerHTML = `
         <div class="result-box success">
           <div class="result-title">
             <i class="bi bi-patch-check-fill"></i>
-            ${escapeHtml(titleText)}
+            Sertifikat Valid &amp; Terverifikasi
           </div>
-          <p class="mb-3 small">${subtitleText}</p>
+          <p class="mb-3 small">Sertifikat ini <strong>terdaftar dan sah</strong> dikeluarkan oleh <strong>PKD GP Ansor Kabupaten Bantul</strong>.</p>
 
-          <!-- INFO SERTIFIKAT -->
           <div class="result-detail">
             <div class="row-line">
               <span class="label">Nama Peserta</span>
@@ -594,13 +696,41 @@
             </div>
           </div>
 
-          <!-- TTD DIGITAL -->
           <div style="margin-top: 20px;">
-            ${ttdHeaderHTML}
-            ${ttdSectionHTML}
+            <div style="
+              display: flex; align-items: center; justify-content: space-between;
+              gap: 8px; margin-bottom: 12px; flex-wrap: wrap;
+            ">
+              <h6 style="font-weight: 700; font-size: 0.9rem; margin: 0; color: #0f172a;">
+                <i class="bi bi-vector-pen me-1" style="color: #2563eb;" aria-hidden="true"></i>
+                Sudah Ditandatangani Oleh:
+              </h6>
+              ${ttdLengkap
+                ? `<span style="
+                     display: inline-flex; align-items: center; gap: 4px;
+                     font-size: 0.7rem; font-weight: 700;
+                     padding: 3px 10px; border-radius: 9999px;
+                     background: #dcfce7; color: #166534;
+                   ">
+                     <i class="bi bi-patch-check-fill" aria-hidden="true"></i>
+                     TTD Lengkap
+                   </span>`
+                : `<span style="
+                     display: inline-flex; align-items: center; gap: 4px;
+                     font-size: 0.7rem; font-weight: 700;
+                     padding: 3px 10px; border-radius: 9999px;
+                     background: #fef3c7; color: #92400e;
+                   ">
+                     <i class="bi bi-hourglass-split" aria-hidden="true"></i>
+                     Belum Lengkap
+                   </span>`}
+            </div>
+            ${renderRoleBlock('ketua_pc', ttd.ketua_pc)}
+            ${renderRoleBlock('sekretaris', ttd.sekretaris)}
+            ${renderRoleBlock('instruktur', ttd.instruktur)}
           </div>
 
-          ${!isRoleSpecific && pdfUrl ? `
+          ${pdfUrl ? `
             <a href="${pdfUrl}" target="_blank" rel="noopener noreferrer"
                class="result-action primary" style="margin-top: 16px;">
               <i class="bi bi-download"></i> Unduh Sertifikat PDF
@@ -641,40 +771,7 @@
     }
 
     // ============================================================
-    //   FETCH TTD DATA (join dengan certificates)
-    // ============================================================
-    async function fetchTTDForPeserta(namaPeserta) {
-      if (!namaPeserta) return {};
-      try {
-        const res = await callApi('getAllDigitalApprovals', {}, 'GET');
-        const all = (res && res.data) ? res.data : (Array.isArray(res) ? res : []);
-        const targetKey = normalizeKey(namaPeserta);
-        const filtered = all.filter(a => normalizeKey(a.peserta_nama) === targetKey);
-
-        // Ambil yang terbaru per role
-        const roleMap = { ketua_pc: null, sekretaris: null, instruktur: null };
-        filtered.forEach(a => {
-          const role = String(a.role || '').toLowerCase().trim();
-          if (!roleMap.hasOwnProperty(role)) return;
-          const existing = roleMap[role];
-          if (!existing || new Date(a.timestamp) > new Date(existing.timestamp)) {
-            roleMap[role] = a;
-          }
-        });
-
-        return {
-          ketua_pc: roleMap.ketua_pc ? { nama: roleMap.ketua_pc.nama, driveId: roleMap.ketua_pc.driveId, timestamp: roleMap.ketua_pc.timestamp } : null,
-          sekretaris: roleMap.sekretaris ? { nama: roleMap.sekretaris.nama, driveId: roleMap.sekretaris.driveId, timestamp: roleMap.sekretaris.timestamp } : null,
-          instruktur: roleMap.instruktur ? { nama: roleMap.instruktur.nama, driveId: roleMap.instruktur.driveId, timestamp: roleMap.instruktur.timestamp } : null,
-        };
-      } catch (e) {
-        console.warn('[VerifikasiQR] fetchTTDForPeserta error:', e);
-        return {};
-      }
-    }
-
-    // ============================================================
-    //   VERIFY LOGIC
+    //   VERIFY LOGIC — FIX: cek res.data.valid && res.data.data[0]
     // ============================================================
     async function verifyByNomor(nomor, opts = {}) {
       if (isVerifying) return;
@@ -684,10 +781,13 @@
         const res = await callApi('verifyCertificate', { nomor: nomor.trim() }, 'GET');
 
         if (res && res.success === true) {
-          if (res.data && res.data.nomor_sertifikat) {
-            // ⭐ Ambil data TTD dan gabungkan
-            const ttd = await fetchTTDForPeserta(res.data.nama_peserta);
-            const mergedData = { ...res.data, ttd };
+          const payload = res.data || {};
+          const matches = Array.isArray(payload.data) ? payload.data : [];
+
+          if (payload.valid && matches.length > 0) {
+            const cert = matches[0];
+            const ttd = await fetchTTDForPeserta(cert.nama_peserta);
+            const mergedData = { ...cert, ttd };
             renderSuccess(mergedData, opts);
           } else {
             renderNotFound(nomor);
@@ -720,13 +820,11 @@
       const nama = params.get('nama');
       const id = params.get('id');
 
-      // Priority 1: nomor langsung
       if (nomor && nomor.trim() !== '') {
         const opts = (role && ROLE_LABEL_MAP[role]) ? { highlightRole: role } : {};
         return verifyByNomor(nomor, opts);
       }
 
-      // Priority 2: role + nama (cari nomor via API)
       if (role && nama) {
         isVerifying = true;
         try {
@@ -748,7 +846,6 @@
         return;
       }
 
-      // Priority 3: id
       if (id && id.trim() !== '') {
         isVerifying = true;
         try {
@@ -768,13 +865,12 @@
         return;
       }
 
-      // Tanpa parameter → redirect ke verifikasi manual
       console.log('[VerifikasiQR] Redirect ke verifikasi.html');
       window.location.replace('/bisaa/verifikasi.html');
     })();
 
     console.log(
-      '%c verifikasi_qr.html v28.7.0 — Role-Specific Edition ',
+      '%c verifikasi_qr.html v30.0.0 — Full Fix (Role-Specific Uniform) ',
       'background:#2563eb;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
     );
   </script>
