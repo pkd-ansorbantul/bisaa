@@ -1,15 +1,16 @@
 // ============================================================
-// js/core/api.js — v30.0.9 FULL FIX (GAS Compatible)
+// js/core/api.js — v30.1.4 FULL FIX (GAS Compatible + queueAddDirect)
 // ============================================================
-// ✅ Semua menu berfungsi tanpa error
-// ✅ getBootstrapData & getPublicBootstrap diekspor eksplisit
-// ✅ Timeout TTD (25s), Queue (25s), & Bulk (45s) selaras dengan 01_Core_Router.gs
-// ✅ TTD bertingkat robust (Ketua PC → Sekretaris → Instruktur)
-// ✅ SignatureQueue & addBulkToSignatureQueue anti-collapse & anti-timeout
-// ✅ addBulkToSignatureQueue: FORM-URLENCODED + BATCH KECIL 3 (anti CORS preflight + anti body limit)
-// ✅ Normalisasi response konsisten (array/object/data)
-// ✅ Retry + circuit breaker + dedup GET
-// ✅ Zero regression dari v30.0.8
+// ✅ Semua menu berfungsi tanpa error (kompatibel penuh v30.1.3)
+// ✅ FIX: Respons server kosong tidak disamarkan sebagai { success: true, data: [] }
+// ✅ FIX: getBootstrapData(timeoutMs) & getPublicBootstrap(timeoutMs) meneruskan timeout
+// ✅ FIX: deleteSkriningResponse(idOrPayload) mendukung scalar id atau { id, _rowIndex }
+// ✅ FIX: fetchWithCache() tidak meng-cache respons error
+// ✅ FIX: guardPublicAccess() mendukung res.enabled & res.data.enabled
+// ✅ FIX: getSignatureOrderStatus() & getSignatureFullByPeserta() meneruskan error server
+// ✅ FIX: callApi() aman jika activeUrl sudah mengandung query string
+// ✅ KEEP: SignatureQueue (Batch 10 + Progress + Budget Guard + notFound-aware)
+// ✅ KEEP: Circuit breaker, retry, dedup GET, seluruh export v30.1.3
 // ============================================================
 
 import {
@@ -31,7 +32,7 @@ const ALLOWED_SIGN_ROLES = ['ketua_pc', 'sekretaris', 'instruktur'];
 
 const TTD_TIMEOUT_MS   = 25000;
 const QUEUE_TIMEOUT_MS = 25000;
-const BULK_TIMEOUT_MS  = 45000;
+const BULK_TIMEOUT_MS  = 25000;
 
 // ============================================================
 // CIRCUIT BREAKER
@@ -373,7 +374,7 @@ export function callApi(action, params = {}, method = 'GET', timeout = DEFAULT_T
 
       if (method === 'GET') {
         const qs = new URLSearchParams({ action, ...cleanParams }).toString();
-        url += '?' + qs;
+        url += (url.includes('?') ? '&' : '?') + qs;
         fetchOptions = {
           method: 'GET', mode: 'cors', redirect: 'follow', credentials: 'omit',
           cache: 'no-store', headers: { 'Accept': 'application/json' },
@@ -452,7 +453,14 @@ function _fetchOnce(url, options, timeout) {
           });
         }
         return response.text().then(text => {
-          if (!text || text.trim() === '') return resolve({ success: true, data: [] });
+          // 🔥 FIX v30.1.4: body kosong jangan disamarkan sebagai sukses array kosong
+          if (!text || text.trim() === '') {
+            return resolve({
+              success: false,
+              error: 'Respons server kosong.',
+              _emptyResponse: true,
+            });
+          }
           const trimmed = text.trim();
           if (trimmed.startsWith('<') || trimmed.toLowerCase().includes('<html')) {
             if (text.includes('accounts.google.com') || text.includes('Sign in')) {
@@ -513,6 +521,11 @@ export async function fetchWithCache(action, params = {}, cacheKey, cacheAgeMinu
   if (!forceRefresh && cached !== null) return cached;
   try {
     const res = await callApi(action, params, 'GET');
+    // 🔥 FIX v30.1.4: jangan simpan objek error ke cache
+    if (res && res.success === false) {
+      if (cached !== null) return cached;
+      throw new Error(res.error || 'Gagal memuat data');
+    }
     let data = (res && res.data !== undefined) ? res.data : res;
     if (data === undefined || data === null) data = [];
     safeLocalSet(fullKey, JSON.stringify({ data, timestamp: now }));
@@ -538,7 +551,12 @@ export async function guardPublicAccess() {
       enabled = _loginModeCache.value;
     } else {
       const modeRes = await getLoginMode();
-      enabled = !!(modeRes && modeRes.success && modeRes.enabled);
+      // 🔥 FIX v30.1.4: dukung baik res.enabled maupun res.data.enabled
+      enabled = !!(
+        modeRes &&
+        modeRes.success &&
+        (modeRes.enabled !== undefined ? modeRes.enabled : modeRes.data?.enabled)
+      );
       _loginModeCache = { value: enabled, timestamp: now };
     }
     if (enabled) {
@@ -699,12 +717,18 @@ export async function testConnection() {
     return res && res.success === true;
   } catch (e) { return false; }
 }
-export function getBootstrapData() { return callApi('getBootstrapData', {}, 'GET', DEFAULT_TIMEOUT_MS); }
-export function getPublicBootstrap() { return callApi('getPublicBootstrap', {}, 'GET', DEFAULT_TIMEOUT_MS); }
+// 🔥 FIX v30.1.4: terima timeoutMs agar selaras dengan BATCH_TIMEOUT_MS di admin.js
+export function getBootstrapData(timeoutMs = DEFAULT_TIMEOUT_MS) {
+  return callApi('getBootstrapData', {}, 'GET', timeoutMs);
+}
+export function getPublicBootstrap(timeoutMs = DEFAULT_TIMEOUT_MS) {
+  return callApi('getPublicBootstrap', {}, 'GET', timeoutMs);
+}
 
 // ============================================================
 // AUTH (ADMIN/KETUA PAC/MEMBER) & REMOTE AUTH
 // ============================================================
+// Catatan: metode GET dipertahankan sementara sampai 01_Core_Router.gs dikonfirmasi.
 export function verifyAdmin(username, password) { return callApi('verifyAdmin', { username, password }, 'GET'); }
 export function verifyKetuaPAC(username, password) { return callApi('verifyKetuaPAC', { username, password }, 'GET'); }
 export function verifyMember(username, password) { return callApi('verifyMember', { username, password }, 'GET'); }
@@ -780,7 +804,10 @@ export function deleteSkriningQuestion(id) { return callApi('deleteSkriningQuest
 export function submitSkrining(params) { return callApi('submitSkrining', params, 'POST'); }
 export function getSkriningResponses() { return callApi('getSkriningResponses', {}, 'GET'); }
 export function updateSkriningResponse(params) { return callApi('updateSkriningResponse', params, 'POST'); }
-export function deleteSkriningResponse(id) { return callApi('deleteSkriningResponse', { id }, 'POST'); }
+// 🔥 FIX v30.1.4: terima scalar id ATAU object { id, _rowIndex } (hindari off-by-one)
+export function deleteSkriningResponse(idOrPayload) {
+  return callApi('deleteSkriningResponse', toParams(idOrPayload, 'id'), 'POST');
+}
 
 // ============================================================
 // PRETEST & POSTTEST
@@ -878,7 +905,7 @@ export function verifyCertificate(nomor) { return callApi('verifyCertificate', {
 export function getNextCertificateNumber() { return callApi('getNextCertificateNumber', {}, 'GET'); }
 
 // ============================================================
-// ⭐ DIGITAL SIGNATURE — v30.0.9 ROBUST
+// ⭐ DIGITAL SIGNATURE — v30.1.4 ROBUST
 // ============================================================
 export function getAllDigitalApprovals() {
   return callApi('getAllDigitalApprovals', {}, 'GET', TTD_TIMEOUT_MS);
@@ -982,12 +1009,20 @@ export function bulkSignForRole(
 export async function getSignatureOrderStatus() {
   const res = await callApi('getSignatureOrderStatus', {}, 'GET', TTD_TIMEOUT_MS);
 
+  // 🔥 FIX v30.1.4: teruskan error server alih-alih mengembalikan success: true
+  if (!res) {
+    return { success: false, data: {}, error: 'Respons status TTD kosong' };
+  }
+  if (res.success === false) {
+    return { success: false, data: {}, error: res.error || 'Gagal memuat status TTD', _errorType: res._errorType };
+  }
+
   let rawData = {};
-  if (res && res.success && res.data && typeof res.data === 'object') {
+  if (res.success && res.data && typeof res.data === 'object' && !Array.isArray(res.data)) {
     rawData = res.data;
-  } else if (res && typeof res === 'object' && !Array.isArray(res) && !('success' in res)) {
+  } else if (typeof res === 'object' && !Array.isArray(res) && !('success' in res)) {
     rawData = res;
-  } else if (res && Array.isArray(res.data)) {
+  } else if (Array.isArray(res.data)) {
     const map = {};
     res.data.forEach(row => {
       if (row && row.peserta_nama) {
@@ -1010,10 +1045,18 @@ export async function getSignatureFullByPeserta(pesertaNamaOrParams) {
     : { peserta_nama: pesertaNamaOrParams || '' };
   try {
     const res = await callApi('getSignatureFullByPeserta', params, 'GET', TTD_TIMEOUT_MS);
+    // 🔥 FIX v30.1.4: teruskan error server
+    if (!res) {
+      return { success: false, data: [], error: 'Respons TTD peserta kosong' };
+    }
+    if (res.success === false) {
+      return { success: false, data: [], error: res.error || 'Gagal memuat TTD peserta', _errorType: res._errorType };
+    }
+
     let list = [];
-    if (res && res.success && Array.isArray(res.data)) list = res.data;
+    if (res.success && Array.isArray(res.data)) list = res.data;
     else if (Array.isArray(res)) list = res;
-    else if (res && res.data && Array.isArray(res.data.data)) list = res.data.data;
+    else if (res.data && Array.isArray(res.data.data)) list = res.data.data;
     return { success: true, data: list };
   } catch (e) {
     return { success: false, data: [], error: e.message || 'Timeout API TTD' };
@@ -1021,7 +1064,7 @@ export async function getSignatureFullByPeserta(pesertaNamaOrParams) {
 }
 
 // ============================================================
-// ⭐ SIGNATURE QUEUE — v30.0.9 (FORM-URLENCODED + BATCH KECIL 3)
+// ⭐ SIGNATURE QUEUE — v30.1.4 (FORM-URLENCODED + BATCH 10)
 // ============================================================
 
 export async function getSignatureQueue() {
@@ -1072,36 +1115,75 @@ export function addToSignatureQueue(pesertaNama, pesertaId, selectedBy, notes) {
   }, 'POST', QUEUE_TIMEOUT_MS);
 }
 
-// ============================================================
-// ⭐ addBulkToSignatureQueue — v30.0.9 (FORM-URLENCODED + BATCH KECIL 3)
-// ============================================================
-export async function addBulkToSignatureQueue(items, selectedBy) {
-  const normalized = (Array.isArray(items) ? items : []).map(it => ({
-    peserta_nama: String(it.peserta_nama || it.nama || it.nama_peserta || '').trim(),
-    peserta_id:   String(it.peserta_id || it.id || ''),
-    selected_by:  String(it.selected_by || selectedBy || 'admin'),
-    notes:        String(it.notes || ''),
-  })).filter(x => x.peserta_nama);
+export async function addBulkToSignatureQueue(items, selectedBy, onProgress) {
+  const clean = s => String(s || '')
+    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const normalized = (Array.isArray(items) ? items : []).map(it => {
+    const nama = clean(it.peserta_nama || it.nama_lengkap || it.nama || it.nama_peserta);
+    const id = String(it.peserta_id || it.id || '').trim();
+    return {
+      peserta_nama: nama,
+      nama_lengkap: nama,
+      nama,
+      peserta_id:   id,
+      id,
+      selected_by:  String(it.selected_by || selectedBy || 'admin'),
+      notes:        String(it.notes || ''),
+    };
+  }).filter(x => x.peserta_nama);
 
   if (normalized.length === 0) {
     return { success: false, error: 'Tidak ada peserta dipilih' };
   }
 
-  // 🔥 BATCH KECIL 3 peserta per request (hindari body size limit GAS)
-  const BATCH_SIZE = 3;
-  const allResults = { added: 0, skipped: 0, total_items: 0, skipped_names: [], errors: [] };
+  const BATCH_SIZE = 10;
+  const BATCH_TIMEOUT_MS = 20000;
+  const TOTAL_BUDGET_MS  = 180000;
+  const BATCH_DELAY_MS   = 150;
+
+  const totalBatches = Math.ceil(normalized.length / BATCH_SIZE);
+  const startTime = Date.now();
+
+  const allResults = {
+    added: 0, skipped: 0, total_items: normalized.length,
+    skipped_names: [], notFound: [], errors: [], batches: totalBatches,
+    batches_done: 0, aborted: false,
+  };
+
+  console.log(`[Queue] addBulk: ${normalized.length} items → ${totalBatches} batch (batch_size=${BATCH_SIZE})`);
 
   for (let i = 0; i < normalized.length; i += BATCH_SIZE) {
+    if (Date.now() - startTime > TOTAL_BUDGET_MS) {
+      allResults.aborted = true;
+      allResults.errors.push(`Budget waktu habis setelah ${allResults.added} peserta`);
+      console.warn('[Queue] TOTAL BUDGET EXCEEDED — abort');
+      break;
+    }
+
     const batch = normalized.slice(i, i + BATCH_SIZE);
     const batchNum = Math.floor(i / BATCH_SIZE) + 1;
-    console.log(`[Queue] Batch ${batchNum}: ${batch.length} items`);
+
+    if (typeof onProgress === 'function') {
+      try {
+        onProgress({ batchNum, totalBatches, done: i, total: normalized.length });
+      } catch (e) { /* silent */ }
+    }
+
+    console.log(`[Queue] Batch ${batchNum}/${totalBatches}: ${batch.length} items`);
 
     try {
-      // 🔥 FORM-URLENCODED (bukan JSON body) — tidak trigger CORS preflight
-      const res = await callApi('addBulkToSignatureQueue', {
+      const payload = {
         items: JSON.stringify(batch),
         selected_by: selectedBy || 'admin',
-      }, 'POST', BULK_TIMEOUT_MS);
+      };
+      let res = await callApi('queueAddDirect', payload, 'POST', BATCH_TIMEOUT_MS);
+      if (res && res.success === false && /tidak dikenal/i.test(String(res.error || ''))) {
+        console.warn('[Queue] queueAddDirect belum ada di backend → fallback addBulkToSignatureQueue');
+        res = await callApi('addBulkToSignatureQueue', payload, 'POST', BATCH_TIMEOUT_MS);
+      }
 
       console.log(`[Queue] Batch ${batchNum} response:`, JSON.stringify(res).substring(0, 300));
 
@@ -1109,31 +1191,49 @@ export async function addBulkToSignatureQueue(items, selectedBy) {
         const data = res.data || {};
         allResults.added += Number(data.added || 0);
         allResults.skipped += Number(data.skipped || 0);
-        allResults.total_items += Number(data.total_items || 0);
-        if (Array.isArray(data.skipped_names)) {
-          allResults.skipped_names.push(...data.skipped_names);
-        }
-        console.log(`[Queue] Batch ${batchNum} ✅ added: ${data.added}, skipped: ${data.skipped}`);
+        if (Array.isArray(data.skipped_names)) allResults.skipped_names.push(...data.skipped_names);
+        const nf = data.notFound || data.not_found;
+        if (Array.isArray(nf)) allResults.notFound.push(...nf.map(String));
+        allResults.batches_done = batchNum;
+        console.log(`[Queue] Batch ${batchNum} ✅ added: ${data.added}, skipped: ${data.skipped}, notFound: ${Array.isArray(nf) ? nf.length : 0}`);
       } else {
-        allResults.errors.push(res?.error || 'Batch failed');
+        allResults.errors.push(res?.error || `Batch ${batchNum} failed`);
         console.error(`[Queue] Batch ${batchNum} error:`, res?.error);
       }
     } catch (e) {
-      allResults.errors.push(e.message);
+      allResults.errors.push(`Batch ${batchNum}: ${e.message}`);
       console.error(`[Queue] Batch ${batchNum} exception:`, e);
     }
 
     if (i + BATCH_SIZE < normalized.length) {
-      await new Promise(r => setTimeout(r, 300));
+      await new Promise(r => setTimeout(r, BATCH_DELAY_MS));
     }
   }
 
-  console.log(`[Queue] bulk total added: ${allResults.added}, skipped: ${allResults.skipped}, total: ${allResults.total_items}`);
+  if (typeof onProgress === 'function') {
+    try {
+      onProgress({
+        batchNum: allResults.batches_done, totalBatches,
+        done: normalized.length, total: normalized.length,
+      });
+    } catch (e) { /* silent */ }
+  }
+
+  console.log(`[Queue] bulk total added: ${allResults.added}, skipped: ${allResults.skipped}, notFound: ${allResults.notFound.length}, total: ${allResults.total_items}, aborted: ${allResults.aborted}`);
+
+  let errorMsg = null;
+  if (allResults.errors.length > 0) {
+    errorMsg = allResults.errors[0];
+  } else if (allResults.notFound.length > 0 && allResults.added === 0 && allResults.skipped === 0) {
+    const nf = allResults.notFound;
+    errorMsg = `${nf.length} peserta tidak ditemukan di server: ` +
+               nf.slice(0, 3).join(', ') + (nf.length > 3 ? ', …' : '');
+  }
 
   return {
     success: allResults.added > 0 || allResults.skipped > 0,
     data: allResults,
-    error: allResults.errors.length > 0 ? allResults.errors[0] : null,
+    error: errorMsg,
   };
 }
 
@@ -1292,6 +1392,6 @@ if (typeof document !== 'undefined') {
 }
 
 console.log(
-  `%c API v30.0.9 — FULL FIX TTD Bertingkat & SignatureQueue Batch Kecil Ready ✅ `,
+  `%c API v30.1.4 — Full Fix (Timeout + Cache Guard + TTD Error Propagation) ✅ `,
   'background:#16a34a;color:#fff;padding:4px 8px;border-radius:4px;font-weight:600;'
 );

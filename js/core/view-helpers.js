@@ -1,30 +1,13 @@
 // ============================================================
-// js/core/view-helpers.js — v27.1.0 SUBSCRIPTION EDITION
+// js/core/view-helpers.js — v27.1.1 FULL FIX (SUBSCRIPTION EDITION)
 // ============================================================
-// Shared view helpers untuk 18 admin views.
-// Zero dependency kecuali bootstrap (untuk getModal).
-// ============================================================
-// CHANGELOG v27.1.0 (dari v27.0.0):
-//   ✅ NEW: createViewContext() — auto-subscribe ke AdminModule
-//     → options.watchTypes: ['all', 'peserta', ...]
-//     → options.onDataChange: (type, state) => {}
-//     → cleanup() otomatis unsubscribe
-//   ✅ NEW: createViewContext() — onRefreshButton helper
-//     → auto bind tombol refresh ke window.__pkd.forceSync()
-//   ✅ NEW: setCacheStatus() helper — konsisten semua view
-//   ✅ NEW: escapeHtmlLocal() — alias konsisten
-//   ✅ NEW: computeListHash() — sentralisasi (hilangkan duplikasi)
-//   ✅ NEW: safeFocus() — null-safe focus
-//   ✅ NEW: renderPagination() — unified pagination
-//   ✅ FIX: createViewContext() cleanup lebih robust
-//   ✅ FIX: setBtnLoading() restore previous disabled state
-//   ✅ FIX: debounce() type-safe + preserve this context
-//   ✅ FIX: throttle() trailing edge handled
-//   ✅ FIX: waitFor() reject on invalid predicate
-//   ✅ FIX: ensureChartJS() singleton + retry-safe
-//   ✅ FIX: sortBy() handles null/undefined
-//   ✅ FIX: paginate() safe with size=0
-//   ✅ KEEP: All v27.0.0 helpers (backward compatible)
+// CHANGELOG v27.1.1 (dari v27.1.0):
+//   🔥 FIX: renderPagination() default dataPageAttr = 'data-page' (cocok delegateTableClicks)
+//   🔥 FIX: computeListHash() hash FNV-1a atas seluruh item (deteksi perubahan di tengah array)
+//   🔥 FIX: subscribeToData() anti race condition & leak via subscribeEpoch + dedup promise
+//   🔥 FIX: createViewContext() mendukung options.autoSubscribe
+//   🔥 FIX: bindRefreshButton() anti double-trigger & kirim state asli (bukan null)
+//   ✅ KEEP: Semua helper & export v27.1.0 (backward compatible)
 // ============================================================
 
 export const POLL_INTERVAL_30S  = 30000;
@@ -48,11 +31,11 @@ export function escapeHtmlLocal(unsafe) {
 }
 
 // ============================================================
-//   ⚡ NEW: COMPUTE LIST HASH (sentralisasi)
+//   COMPUTE LIST HASH (FNV-1a atas seluruh item)
 // ============================================================
 /**
- * Hitung hash ringan untuk deteksi perubahan list.
- * Jauh lebih murah dari JSON.stringify(list) untuk list besar.
+ * Hitung hash ringan untuk deteksi perubahan di seluruh elemen list.
+ * Mengembalikan '0' untuk array kosong atau non-array.
  *
  * @param {Array} list - Array data
  * @param {string[]} fields - Field yang dicek (default: ['id', 'timestamp'])
@@ -60,24 +43,28 @@ export function escapeHtmlLocal(unsafe) {
  */
 export function computeListHash(list, fields = ['id', 'timestamp']) {
   if (!Array.isArray(list) || list.length === 0) return '0';
-  const first = list[0] || {};
-  const last = list[list.length - 1] || {};
-  const parts = [String(list.length)];
-  fields.forEach(f => {
-    parts.push(String(first[f] ?? ''));
-    parts.push(String(last[f] ?? ''));
-  });
-  return parts.join('|');
+  const safeFields = Array.isArray(fields) && fields.length > 0 ? fields : ['id', 'timestamp'];
+  let h = 2166136261;
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i] || {};
+    for (let j = 0; j < safeFields.length; j++) {
+      const val = String(item[safeFields[j]] ?? '');
+      for (let k = 0; k < val.length; k++) {
+        h ^= val.charCodeAt(k);
+        h = Math.imul(h, 16777619);
+      }
+      h ^= 31;
+      h = Math.imul(h, 16777619);
+    }
+    h ^= 124;
+    h = Math.imul(h, 16777619);
+  }
+  return `${list.length}:${(h >>> 0).toString(36)}`;
 }
 
 // ============================================================
-//   ⚡ NEW: SET CACHE STATUS (konsisten semua view)
+//   SET CACHE STATUS (konsisten semua view)
 // ============================================================
-/**
- * Update badge cache status di view.
- * @param {string} status - 'Live' | 'Cache' | 'Memuat...' | 'Error' | 'Offline'
- * @param {string} elementId - ID elemen (default: 'cacheStatus')
- */
 export function setCacheStatus(status, elementId = 'cacheStatus') {
   const el = document.getElementById(elementId);
   if (!el) return;
@@ -89,7 +76,7 @@ export function setCacheStatus(status, elementId = 'cacheStatus') {
 }
 
 // ============================================================
-//   ⚡ NEW: SAFE FOCUS
+//   SAFE FOCUS
 // ============================================================
 export function safeFocus(id) {
   try {
@@ -326,19 +313,8 @@ export function restoreFocusState(inputId, saved) {
 }
 
 // ============================================================
-//   ⚡ NEW: VIEW CONTEXT dengan SUBSCRIPTION
+//   VIEW CONTEXT dengan SUBSCRIPTION (v27.1.1)
 // ============================================================
-/**
- * Create a view context dengan listener registry, modal cache,
- * guards, dan OPTIONAL auto-subscribe ke AdminModule.
- *
- * @param {Object} initialState - State awal view
- * @param {Object} options
- * @param {string[]} options.watchTypes - Tipe data yang di-watch (default: ['all'])
- * @param {Function} options.onDataChange - (type, state) => {} dipanggil saat data berubah
- * @param {boolean} options.autoSubscribe - Auto subscribe saat mount (default: false)
- * @returns {Object} View context
- */
 export function createViewContext(initialState = {}, options = {}) {
   const listeners = [];
   const modals = {};
@@ -348,8 +324,10 @@ export function createViewContext(initialState = {}, options = {}) {
   let refreshing = false;
   let saving = false;
 
-  // ⚡ Subscription state
+  // Subscription state (dilindungi epoch counter agar tidak leak saat unmount cepat)
   let dataUnsubscribe = null;
+  let subscribePromise = null;
+  let subscribeEpoch = 0;
   const watchTypes = Array.isArray(options.watchTypes) ? options.watchTypes : ['all'];
   const onDataChange = typeof options.onDataChange === 'function' ? options.onDataChange : null;
 
@@ -373,7 +351,7 @@ export function createViewContext(initialState = {}, options = {}) {
       return handler;
     },
 
-    // ============ DISPOSER REGISTRY (custom cleanup) ============
+    // ============ DISPOSER REGISTRY ============
     addDisposer(fn) {
       if (typeof fn === 'function') disposers.push(fn);
     },
@@ -397,78 +375,91 @@ export function createViewContext(initialState = {}, options = {}) {
       return modals[id];
     },
 
-    // ============ ⚡ NEW: SUBSCRIBE TO DATA ============
-    /**
-     * Subscribe ke perubahan data AdminModule.
-     * Otomatis di-unsubscribe saat cleanup().
-     */
-    async subscribeToData() {
-      if (dataUnsubscribe) return; // Already subscribed
+    // ============ SUBSCRIBE TO DATA (race & leak safe) ============
+    subscribeToData() {
+      if (dataUnsubscribe) return Promise.resolve();
+      if (subscribePromise) return subscribePromise;
 
-      try {
-        const mod = await import('../modules/admin.js');
-        const subscribeFn = mod.subscribe || (mod.AdminModule && mod.AdminModule.subscribe);
+      const myEpoch = subscribeEpoch;
+      subscribePromise = (async () => {
+        try {
+          const mod = await import('../modules/admin.js');
+          const subscribeFn = mod.subscribe || mod.AdminModule?.subscribe || mod.default?.AdminModule?.subscribe;
 
-        if (typeof subscribeFn !== 'function') {
-          console.warn('[ViewCtx] subscribe() tidak tersedia di admin.js');
-          return;
-        }
-
-        dataUnsubscribe = subscribeFn((type, state) => {
-          if (!mounted) return;
-          const shouldTrigger =
-            watchTypes.includes('all') ||
-            watchTypes.includes(type) ||
-            type === 'multiple' ||
-            type === 'cleared';
-
-          if (!shouldTrigger) return;
-
-          try {
-            onDataChange?.(type, state);
-          } catch (e) {
-            console.warn('[ViewCtx] onDataChange error:', e);
+          if (typeof subscribeFn !== 'function') {
+            console.warn('[ViewCtx] subscribe() tidak tersedia di admin.js');
+            return;
           }
-        });
-      } catch (e) {
-        console.warn('[ViewCtx] subscribeToData failed:', e);
-      }
+
+          if (myEpoch !== subscribeEpoch) return;
+
+          const unsub = subscribeFn((type, state) => {
+            if (!mounted) return;
+            const shouldTrigger =
+              watchTypes.includes('all') ||
+              watchTypes.includes(type) ||
+              type === 'multiple' ||
+              type === 'cleared';
+
+            if (!shouldTrigger) return;
+
+            try {
+              onDataChange?.(type, state);
+            } catch (e) {
+              console.warn('[ViewCtx] onDataChange error:', e);
+            }
+          });
+
+          if (myEpoch !== subscribeEpoch) {
+            try { unsub(); } catch (e) { /* silent */ }
+            return;
+          }
+
+          dataUnsubscribe = unsub;
+        } catch (e) {
+          console.warn('[ViewCtx] subscribeToData failed:', e);
+        } finally {
+          if (myEpoch === subscribeEpoch) subscribePromise = null;
+        }
+      })();
+
+      return subscribePromise;
     },
 
-    // ============ ⚡ NEW: BIND REFRESH BUTTON ============
-    /**
-     * Auto-bind tombol refresh ke force sync global.
-     * @param {string} buttonId - ID tombol (default: 'refreshDataBtn')
-     * @param {string} successMsg - Pesan sukses (opsional)
-     */
+    // ============ BIND REFRESH BUTTON (no double-trigger) ============
     bindRefreshButton(buttonId = 'refreshDataBtn', successMsg = 'Data disegarkan') {
       const btn = getEl(buttonId);
       if (!btn) return;
 
-      const handler = async (e) => {
+      const handler = async () => {
         if (saving) return;
         saving = true;
         const restore = setBtnLoading(btn, true, 'Memuat...');
 
         try {
-          // ⚡ Use global force sync
+          let syncResult = null;
+          let currentState = null;
+
+          const mod = await import('../modules/admin.js');
+          const AdminMod = mod.AdminModule || mod.default?.AdminModule || mod.default;
+
           if (window.__pkd && typeof window.__pkd.forceSync === 'function') {
-            await window.__pkd.forceSync();
-          } else {
-            // Fallback: load via AdminModule
-            const mod = await import('../modules/admin.js');
-            const AdminMod = mod.AdminModule || mod.default;
-            if (AdminMod && typeof AdminMod.loadAllData === 'function') {
-              await AdminMod.loadAllData(true);
-            }
+            syncResult = await window.__pkd.forceSync();
+          } else if (AdminMod && typeof AdminMod.loadAllData === 'function') {
+            syncResult = await AdminMod.loadAllData(true);
           }
 
-          // Manual trigger onDataChange
-          try { onDataChange?.('manual-refresh', null); }
-          catch (err) { /* silent */ }
+          if (AdminMod && typeof AdminMod.getState === 'function') {
+            currentState = AdminMod.getState();
+          }
+
+          // 🔥 FIX v27.1.1: hanya trigger manual jika belum ter-notify subscriber, dan kirim state asli
+          if (!dataUnsubscribe || syncResult?.skipped) {
+            try { onDataChange?.('manual-refresh', currentState); }
+            catch (err) { /* silent */ }
+          }
 
           if (successMsg) {
-            // Dynamic import untuk hindari circular
             import('./api.js').then(({ showToast }) => {
               try { showToast(successMsg, 'success'); } catch (e) { /* silent */ }
             }).catch(() => {});
@@ -489,6 +480,10 @@ export function createViewContext(initialState = {}, options = {}) {
 
     // ============ CLEANUP ============
     cleanup() {
+      // Batalkan subscribe yang masih menunggu dynamic import
+      subscribeEpoch++;
+      subscribePromise = null;
+
       // 1. Remove all DOM listeners
       listeners.forEach(({ el, ev, handler, opts }) => {
         try { el.removeEventListener(ev, handler, opts); }
@@ -508,13 +503,18 @@ export function createViewContext(initialState = {}, options = {}) {
       });
       disposers.length = 0;
 
-      // 4. ⚡ Unsubscribe dari data changes
+      // 4. Unsubscribe dari data changes
       if (dataUnsubscribe) {
         try { dataUnsubscribe(); } catch (e) { /* silent */ }
         dataUnsubscribe = null;
       }
     },
   };
+
+  // 🔥 FIX v27.1.1: aktifkan options.autoSubscribe sesuai dokumentasi
+  if (options.autoSubscribe === true) {
+    ctx.subscribeToData();
+  }
 
   return ctx;
 }
@@ -574,6 +574,7 @@ export function delegateTableClicks(container, handlers) {
 // ============================================================
 //   SORT + PAGINATE
 // ============================================================
+// Catatan: mutasi in-place dipertahankan untuk kompatibilitas view lama.
 export function sortBy(list, column, direction = 'asc', type = 'string') {
   if (!Array.isArray(list) || !column) return list;
 
@@ -635,7 +636,8 @@ export function renderPagination(opts) {
     itemsPerPage = 15,
     pageDataLength = 0,
     dataAction = 'goto',
-    dataPageAttr = 'page',
+    // 🔥 FIX v27.1.1: gunakan 'data-page' agar terbaca oleh actionEl.dataset.page
+    dataPageAttr = 'data-page',
     maxButtons = 7,
   } = opts || {};
 
@@ -745,6 +747,6 @@ export function normalizeObject(res, fallback = null) {
 //   CONSOLE BANNER
 // ============================================================
 console.log(
-  '%c View Helpers v27.1.0 — Subscription Edition ',
+  '%c View Helpers v27.1.1 — Full Fix (Pagination + Full Hash + Safe Subscription) ',
   'background:#8b5cf6;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;'
 );
