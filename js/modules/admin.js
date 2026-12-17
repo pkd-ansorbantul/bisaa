@@ -1,16 +1,23 @@
 // ============================================================
-// js/modules/admin.js — v30.0.4 FULL FIX (ANGGGGKATAN PKD EDITION)
+// js/modules/admin.js — v30.0.6 FULL FIX (ANGKATAN PKD EDITION)
 // GitHub Pages /bisaa/ Edition
 // ============================================================
-// CHANGELOG v30.0.4 (dari v30.0.3):
-//   🔥 FIX: getDigitalApprovals() — log detail + return array (tidak undefined)
-//   🔥 FIX: getPesertaList() — log detail + return array
-//   🔥 FIX: loadBatch() — log digitalApprovals count
-//   ✅ KEEP: Semua fungsi v30.0.3 (zero regression)
+// CHANGELOG v30.0.6 (dari v30.0.5):
+//   🔥 FIX: loadBatch() teruskan BATCH_TIMEOUT_MS ke apiGetBootstrapData(timeoutMs)
+//   🔥 FIX: loadBatch() validasi payload plain object sebelum menimpa STATE
+//   🔥 FIX: loadBatch() hanya menimpa key yang memang hadir & valid (anti wipe)
+//   🔥 FIX: loadBatch() log mencakup skrining, pretest, posttest, kader, dll.
+//   🔥 FIX: loadParallel() satukan peserta/sesi/alumni ke batch throttling (BATCH_SIZE=2)
+//   🔥 FIX: loadParallel() simpan error asli & stop rapi saat circuit breaker terbuka
+//   🔥 FIX: loadParallel() normalisasi setting top-level maupun nested data
+//   🔥 FIX: hasData() & getPartialStats() hitung seluruh entitas utama
+//   🔥 FIX: _performLoad() tidak update lastSync jika gagal total & jatuh ke cache
+//   🔥 FIX: CRUD Angkatan PKD hapus double refresh (refreshAngkatanPKD + _refresh)
+//   🔥 FIX: getState() kembalikan shallow copy agar STATE tidak termutasi langsung
+//   ✅ KEEP: Semua export & CRUD wrapper v30.0.5 (zero regression)
 // ============================================================
 
 import {
-  callApi,
   getBootstrapData        as apiGetBootstrapData,
   getPesertaList          as apiGetPesertaList,
   getSesiAbsen            as apiGetSesiAbsen,
@@ -36,7 +43,6 @@ import {
   getFormSettings         as apiGetFormSettings,
   getRealtimeSetting      as apiGetRealtimeSetting,
   getCircuitState         as apiGetCircuitState,
-  getAngkatanPKDList      as apiGetAngkatanPKDList,
   getAngkatanPKDWithCount as apiGetAngkatanPKDWithCount,
   getAngkatanDetail       as apiGetAngkatanDetail,
   addAngkatanPKD          as apiAddAngkatanPKD,
@@ -45,14 +51,22 @@ import {
 } from '../core/api.js';
 
 // ============================================================
-//   CONSTANTS
+//   CONSTANTS (v30.0.6 — TUNED FOR APPS SCRIPT)
 // ============================================================
-const TTL_FRESH_MS       = 3000;
-const CONCURRENT_WAIT_MS = 15000;
-const BATCH_TIMEOUT_MS   = 25000;
-const BATCH_SIZE         = 6;
-const BATCH_DELAY_MS     = 800;
-const MUTATION_REFRESH   = true;
+const TTL_FRESH_MS             = 3000;
+const BATCH_TIMEOUT_MS         = 60000;
+const BATCH_SIZE               = 2;
+const BATCH_DELAY_MS           = 1000;
+const PARALLEL_TASK_TIMEOUT_MS = 30000;
+const FALLBACK_DELAY_MS        = 1500;
+const MUTATION_REFRESH         = true;
+
+const EXPECTED_ARRAY_KEYS = [
+  'peserta', 'sesi', 'materi', 'skrining', 'pretest', 'posttest',
+  'alumni', 'kader', 'informasi', 'absensi', 'sertifikat',
+  'digitalApprovals', 'asset', 'folders', 'usulan', 'rtl',
+  'timInstruktur', 'angkatanPKDList',
+];
 
 // ============================================================
 //   STATE
@@ -95,6 +109,12 @@ const STATE = {
 };
 
 // ============================================================
+//   INTERNAL — PROMISE TRACKING (anti race condition)
+// ============================================================
+let currentLoadPromise = null;
+let queuedForceRefresh = null;
+
+// ============================================================
 //   SUBSCRIBERS (pub/sub)
 // ============================================================
 const subscribers = new Set();
@@ -106,66 +126,92 @@ export function subscribe(fn) {
 }
 
 function notifySubscribers(type = 'all') {
+  const snapshot = getState();
   subscribers.forEach(fn => {
-    try { fn(type, STATE); }
+    try { fn(type, snapshot); }
     catch (e) { console.warn('[AdminModule] Subscriber error:', e); }
   });
 }
 
 // ============================================================
-//   GETTERS
+//   GETTERS (v30.0.6 — SAFE ARRAY GUARDS)
 // ============================================================
-export function getState()              { return STATE; }
-export function getPesertaList()        { return STATE.peserta || []; }
-export function getSesiList()           { return STATE.sesi || []; }
-export function getMateriList()         { return STATE.materi || []; }
-export function getSkriningList()       { return STATE.skrining || []; }
-export function getPretestList()        { return STATE.pretest || []; }
-export function getPosttestList()       { return STATE.posttest || []; }
-export function getAlumniList()         { return STATE.alumni || []; }
-export function getKaderList()          { return STATE.kader || []; }
-export function getInformasiList()      { return STATE.informasi || []; }
-export function getAbsensiList()        { return STATE.absensi || []; }
-export function getSertifikatList()     { return STATE.sertifikat || []; }
-export function getDigitalApprovals()   { return STATE.digitalApprovals || []; }
-export function getAssetList()          { return STATE.asset || []; }
-export function getFolders()            { return STATE.folders || []; }
-export function getUsulanList()         { return STATE.usulan || []; }
-export function getRTLList()            { return STATE.rtl || []; }
-export function getTimInstruktur()      { return STATE.timInstruktur || []; }
+export function getState()              { return { ...STATE }; }
+export function getPesertaList()        { if (!Array.isArray(STATE.peserta)) STATE.peserta = []; return STATE.peserta; }
+export function getSesiList()           { if (!Array.isArray(STATE.sesi)) STATE.sesi = []; return STATE.sesi; }
+export function getMateriList()         { if (!Array.isArray(STATE.materi)) STATE.materi = []; return STATE.materi; }
+export function getSkriningList()       { if (!Array.isArray(STATE.skrining)) STATE.skrining = []; return STATE.skrining; }
+export function getPretestList()        { if (!Array.isArray(STATE.pretest)) STATE.pretest = []; return STATE.pretest; }
+export function getPosttestList()       { if (!Array.isArray(STATE.posttest)) STATE.posttest = []; return STATE.posttest; }
+export function getAlumniList()         { if (!Array.isArray(STATE.alumni)) STATE.alumni = []; return STATE.alumni; }
+export function getKaderList()          { if (!Array.isArray(STATE.kader)) STATE.kader = []; return STATE.kader; }
+export function getInformasiList()      { if (!Array.isArray(STATE.informasi)) STATE.informasi = []; return STATE.informasi; }
+export function getAbsensiList()        { if (!Array.isArray(STATE.absensi)) STATE.absensi = []; return STATE.absensi; }
+export function getSertifikatList()     { if (!Array.isArray(STATE.sertifikat)) STATE.sertifikat = []; return STATE.sertifikat; }
+export function getDigitalApprovals()   { if (!Array.isArray(STATE.digitalApprovals)) STATE.digitalApprovals = []; return STATE.digitalApprovals; }
+export function getAssetList()          { if (!Array.isArray(STATE.asset)) STATE.asset = []; return STATE.asset; }
+export function getFolders()            { if (!Array.isArray(STATE.folders)) STATE.folders = []; return STATE.folders; }
+export function getUsulanList()         { if (!Array.isArray(STATE.usulan)) STATE.usulan = []; return STATE.usulan; }
+export function getRTLList()            { if (!Array.isArray(STATE.rtl)) STATE.rtl = []; return STATE.rtl; }
+export function getTimInstruktur()      { if (!Array.isArray(STATE.timInstruktur)) STATE.timInstruktur = []; return STATE.timInstruktur; }
 
 // Alias
-export function getTimInstrukturList()  { return STATE.timInstruktur || []; }
-export function getInfoList()           { return STATE.informasi || []; }
+export function getTimInstrukturList()  { return getTimInstruktur(); }
+export function getInfoList()           { return getInformasiList(); }
 
 export function getQuizSettings()       { return STATE.quizSettings || {}; }
 export function getLoginMode()          { return STATE.loginMode || { enabled: false }; }
 export function getPublicVisibility()   { return STATE.publicVisibility || {}; }
 export function getPKDLokasi()          { return STATE.pkdLokasi || ''; }
-export function getFormSettings()       { return STATE.formSettings || []; }
+export function getFormSettings()       { if (!Array.isArray(STATE.formSettings)) STATE.formSettings = []; return STATE.formSettings; }
 export function getRealtimeSetting()    { return STATE.realtime || { enabled: false }; }
 
-export function getAngkatanPKDList()    { return STATE.angkatanPKDList || []; }
+export function getAngkatanPKDList()    { if (!Array.isArray(STATE.angkatanPKDList)) STATE.angkatanPKDList = []; return STATE.angkatanPKDList; }
 export function getActiveAngkatan()     { return STATE.activeAngkatan; }
 
 export function getAngkatanByName(nama) {
   if (!nama) return null;
   const target = String(nama).trim().toLowerCase();
-  return (STATE.angkatanPKDList || []).find(a =>
+  return getAngkatanPKDList().find(a =>
     String(a.nama || '').trim().toLowerCase() === target
   ) || null;
 }
 
 export function getAngkatanById(id) {
   if (!id) return null;
-  return (STATE.angkatanPKDList || []).find(a =>
+  return getAngkatanPKDList().find(a =>
     String(a.id) === String(id)
   ) || null;
 }
 
 export function getPesertaById(id) {
   if (!id) return null;
-  return (STATE.peserta || []).find(p => String(p.id) === String(id)) || null;
+  return getPesertaList().find(p => String(p.id) === String(id)) || null;
+}
+
+// ============================================================
+//   HELPER — TOTAL ENTITIES
+// ============================================================
+function _countTotalEntities() {
+  return (
+    getPesertaList().length +
+    getSesiList().length +
+    getMateriList().length +
+    getSkriningList().length +
+    getPretestList().length +
+    getPosttestList().length +
+    getAlumniList().length +
+    getKaderList().length +
+    getInformasiList().length +
+    getAbsensiList().length +
+    getSertifikatList().length +
+    getDigitalApprovals().length +
+    getAssetList().length +
+    getRTLList().length +
+    getUsulanList().length +
+    getTimInstruktur().length +
+    getAngkatanPKDList().length
+  );
 }
 
 // ============================================================
@@ -173,24 +219,24 @@ export function getPesertaById(id) {
 // ============================================================
 export function getStats() {
   return {
-    totalPeserta:           STATE.peserta.length,
-    totalSesi:              STATE.sesi.length,
-    totalMateri:            STATE.materi.length,
-    totalSkrining:          STATE.skrining.length,
-    totalPretest:           STATE.pretest.length,
-    totalPosttest:          STATE.posttest.length,
-    totalAlumni:            STATE.alumni.length,
-    totalKader:             STATE.kader.length,
-    totalInformasi:         STATE.informasi.length,
-    totalAbsensi:           STATE.absensi.length,
-    totalSertifikat:        STATE.sertifikat.length,
-    totalDigitalApprovals:  STATE.digitalApprovals.length,
-    totalAsset:             STATE.asset.length,
-    totalFolders:           STATE.folders.length,
-    totalUsulan:            STATE.usulan.length,
-    totalRTL:               STATE.rtl.length,
-    totalTimInstruktur:     STATE.timInstruktur.length,
-    totalAngkatan:          STATE.angkatanPKDList.length,
+    totalPeserta:           getPesertaList().length,
+    totalSesi:              getSesiList().length,
+    totalMateri:            getMateriList().length,
+    totalSkrining:          getSkriningList().length,
+    totalPretest:           getPretestList().length,
+    totalPosttest:          getPosttestList().length,
+    totalAlumni:            getAlumniList().length,
+    totalKader:             getKaderList().length,
+    totalInformasi:         getInformasiList().length,
+    totalAbsensi:           getAbsensiList().length,
+    totalSertifikat:        getSertifikatList().length,
+    totalDigitalApprovals:  getDigitalApprovals().length,
+    totalAsset:             getAssetList().length,
+    totalFolders:           getFolders().length,
+    totalUsulan:            getUsulanList().length,
+    totalRTL:               getRTLList().length,
+    totalTimInstruktur:     getTimInstruktur().length,
+    totalAngkatan:          getAngkatanPKDList().length,
 
     lastSync:               STATE.lastSync,
     lastSyncSource:         STATE.lastSyncSource,
@@ -201,12 +247,7 @@ export function getStats() {
 }
 
 export function getPartialStats() {
-  const total =
-    STATE.peserta.length +
-    STATE.sesi.length +
-    STATE.materi.length +
-    STATE.alumni.length;
-
+  const total = _countTotalEntities();
   return {
     hasData:        total > 0,
     totalEntities:  total,
@@ -223,15 +264,10 @@ export function isReady() {
 }
 
 export function hasData() {
-  const total =
-    STATE.peserta.length +
-    STATE.sesi.length +
-    STATE.materi.length +
-    STATE.alumni.length;
-  return total > 0;
+  return _countTotalEntities() > 0;
 }
 
-export function ensureDataReady(timeoutMs = 10000) {
+export function ensureDataReady(timeoutMs = 15000) {
   return new Promise((resolve) => {
     if (isReady() || hasData()) return resolve(true);
 
@@ -287,23 +323,47 @@ export function clearState() {
   STATE.lastSyncDurationMs = 0;
   STATE.partialErrors = [];
 
+  currentLoadPromise = null;
+  queuedForceRefresh = null;
+
   notifySubscribers('cleared');
   console.log('[AdminModule] 🧹 State cleared');
 }
 
 // ============================================================
-//   LOAD — BATCH (single request)
+//   HELPER — withTimeout
+// ============================================================
+function withTimeout(promise, ms, label = 'API') {
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Timeout ${label} after ${ms}ms`)),
+      ms
+    );
+  });
+  return Promise.race([promise, timeoutPromise])
+    .finally(() => { if (timer) clearTimeout(timer); });
+}
+
+// ============================================================
+//   LOAD — BATCH (single request) — v30.0.6
 // ============================================================
 async function loadBatch(timeoutMs = BATCH_TIMEOUT_MS) {
   const t0 = Date.now();
 
-  // ✅ FIX v30.0.4: panggil fungsi eksplisit, bukan callApi('getBootstrapData')
-  const batchPromise = apiGetBootstrapData();
+  // 🔥 FIX v30.0.6: teruskan timeoutMs ke api.js
+  const batchPromise = apiGetBootstrapData(timeoutMs);
+  let timeoutId = null;
   const timeoutPromise = new Promise((resolve) => {
-    setTimeout(() => resolve({ __timeout: true }), timeoutMs);
+    timeoutId = setTimeout(() => resolve({ __timeout: true }), timeoutMs);
   });
 
-  const result = await Promise.race([batchPromise, timeoutPromise]);
+  let result;
+  try {
+    result = await Promise.race([batchPromise, timeoutPromise]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 
   if (result && result.__timeout) {
     throw new Error(`Batch timeout after ${timeoutMs}ms`);
@@ -313,34 +373,52 @@ async function loadBatch(timeoutMs = BATCH_TIMEOUT_MS) {
     throw new Error(result?.error || 'Batch failed');
   }
 
-  const data = result.data || {};
+  // 🔥 FIX v30.0.6: validasi bentuk payload sebelum menimpa state
+  const data = result.data;
+  const isPlainObj = data && typeof data === 'object' && !Array.isArray(data);
+  const hasExpectedKey = isPlainObj && EXPECTED_ARRAY_KEYS.some(k => Array.isArray(data[k]));
+  if (!hasExpectedKey) {
+    throw new Error('Format respons bootstrap tidak valid — fallback ke parallel');
+  }
+
   const elapsed = Date.now() - t0;
 
-  // Assign ke state
-  STATE.peserta           = data.peserta || [];
-  STATE.sesi              = data.sesi || [];
-  STATE.materi            = data.materi || [];
-  STATE.skrining          = data.skrining || [];
-  STATE.pretest           = data.pretest || [];
-  STATE.posttest          = data.posttest || [];
-  STATE.alumni            = data.alumni || [];
-  STATE.kader             = data.kader || [];
-  STATE.informasi         = data.informasi || [];
-  STATE.absensi           = data.absensi || [];
-  STATE.sertifikat        = data.sertifikat || [];
-  STATE.digitalApprovals  = data.digitalApprovals || [];
-  STATE.asset             = data.asset || [];
-  STATE.folders           = data.folders || [];
-  STATE.usulan            = data.usulan || [];
-  STATE.rtl               = data.rtl || [];
-  STATE.timInstruktur     = data.timInstruktur || [];
+  if (Array.isArray(data.peserta))          STATE.peserta          = data.peserta;
+  if (Array.isArray(data.sesi))             STATE.sesi             = data.sesi;
+  if (Array.isArray(data.materi))           STATE.materi           = data.materi;
+  if (Array.isArray(data.skrining))         STATE.skrining         = data.skrining;
+  if (Array.isArray(data.pretest))          STATE.pretest          = data.pretest;
+  if (Array.isArray(data.posttest))         STATE.posttest         = data.posttest;
+  if (Array.isArray(data.alumni))           STATE.alumni           = data.alumni;
+  if (Array.isArray(data.kader))            STATE.kader            = data.kader;
+  if (Array.isArray(data.informasi))        STATE.informasi        = data.informasi;
+  if (Array.isArray(data.absensi))          STATE.absensi          = data.absensi;
+  if (Array.isArray(data.sertifikat))       STATE.sertifikat       = data.sertifikat;
+  if (Array.isArray(data.digitalApprovals)) STATE.digitalApprovals = data.digitalApprovals;
+  if (Array.isArray(data.asset))            STATE.asset            = data.asset;
+  if (Array.isArray(data.folders))          STATE.folders          = data.folders;
+  if (Array.isArray(data.usulan))           STATE.usulan           = data.usulan;
+  if (Array.isArray(data.rtl))              STATE.rtl              = data.rtl;
+  if (Array.isArray(data.timInstruktur))    STATE.timInstruktur    = data.timInstruktur;
 
-  STATE.quizSettings      = data.quizSettings || {};
-  STATE.loginMode         = data.loginMode || { enabled: false };
-  STATE.publicVisibility  = data.publicVisibility || {};
-  STATE.pkdLokasi         = data.pkdLokasi || '';
-  STATE.formSettings      = data.formSettings || [];
-  STATE.realtime          = data.realtime || { enabled: false };
+  if (data.quizSettings && typeof data.quizSettings === 'object') {
+    STATE.quizSettings = data.quizSettings;
+  }
+  if (data.loginMode && typeof data.loginMode === 'object') {
+    STATE.loginMode = data.loginMode;
+  }
+  if (data.publicVisibility && typeof data.publicVisibility === 'object') {
+    STATE.publicVisibility = data.publicVisibility;
+  }
+  if (typeof data.pkdLokasi === 'string') {
+    STATE.pkdLokasi = data.pkdLokasi;
+  }
+  if (Array.isArray(data.formSettings)) {
+    STATE.formSettings = data.formSettings;
+  }
+  if (data.realtime && typeof data.realtime === 'object') {
+    STATE.realtime = data.realtime;
+  }
 
   if (Array.isArray(data.angkatanPKDList)) {
     STATE.angkatanPKDList = data.angkatanPKDList;
@@ -351,13 +429,22 @@ async function loadBatch(timeoutMs = BATCH_TIMEOUT_MS) {
 
   STATE.partialErrors = [];
 
-  console.log(`✅ [AdminModule] Loaded via batch:`, {
+  console.log(`✅ [AdminModule] Loaded via batch in ${elapsed}ms:`, {
     peserta: STATE.peserta.length,
     sesi: STATE.sesi.length,
     materi: STATE.materi.length,
+    skrining: STATE.skrining.length,
+    pretest: STATE.pretest.length,
+    posttest: STATE.posttest.length,
     alumni: STATE.alumni.length,
+    kader: STATE.kader.length,
+    informasi: STATE.informasi.length,
+    absensi: STATE.absensi.length,
     rtl: STATE.rtl.length,
+    usulan: STATE.usulan.length,
+    timInstruktur: STATE.timInstruktur.length,
     digitalApprovals: STATE.digitalApprovals.length,
+    sertifikat: STATE.sertifikat.length,
     angkatan: STATE.angkatanPKDList.length,
   });
 
@@ -365,25 +452,92 @@ async function loadBatch(timeoutMs = BATCH_TIMEOUT_MS) {
 }
 
 // ============================================================
-//   LOAD — PARALLEL (sequential batch, anti CORS storm)
+//   HELPER — NORMALIZE SETTING RESPONSE
+// ============================================================
+function _checkCircuitOpen() {
+  try {
+    if (typeof apiGetCircuitState === 'function') {
+      const circuit = apiGetCircuitState();
+      if (circuit && circuit.isOpen) return circuit;
+    }
+  } catch (e) { /* ignore */ }
+  return null;
+}
+
+function _applyTaskResult(key, res) {
+  const data = res.data;
+  switch (key) {
+    case 'peserta':          STATE.peserta          = Array.isArray(data) ? data : []; break;
+    case 'sesi':             STATE.sesi             = Array.isArray(data) ? data : []; break;
+    case 'alumni':           STATE.alumni           = Array.isArray(data) ? data : []; break;
+    case 'materi':           STATE.materi           = Array.isArray(data) ? data : []; break;
+    case 'skrining':         STATE.skrining         = Array.isArray(data) ? data : []; break;
+    case 'pretest':          STATE.pretest          = Array.isArray(data) ? data : []; break;
+    case 'posttest':         STATE.posttest         = Array.isArray(data) ? data : []; break;
+    case 'kader':            STATE.kader            = Array.isArray(data) ? data : []; break;
+    case 'informasi':        STATE.informasi        = Array.isArray(data) ? data : []; break;
+    case 'absensi':          STATE.absensi          = Array.isArray(data) ? data : []; break;
+    case 'sertifikat':       STATE.sertifikat       = Array.isArray(data) ? data : []; break;
+    case 'digitalApprovals': STATE.digitalApprovals = Array.isArray(data) ? data : []; break;
+    case 'asset':            STATE.asset            = Array.isArray(data) ? data : []; break;
+    case 'folders':          STATE.folders          = Array.isArray(data) ? data : []; break;
+    case 'rtl':              STATE.rtl              = Array.isArray(data) ? data : []; break;
+    case 'usulan':           STATE.usulan           = Array.isArray(data) ? data : []; break;
+    case 'timInstruktur':    STATE.timInstruktur    = Array.isArray(data) ? data : []; break;
+    case 'angkatanPKDList':  STATE.angkatanPKDList  = Array.isArray(data) ? data : []; break;
+    case 'loginMode':
+      STATE.loginMode = (data && typeof data === 'object')
+        ? data
+        : (res.enabled !== undefined ? { enabled: Boolean(res.enabled) } : { enabled: false });
+      break;
+    case 'publicVisibility':
+      STATE.publicVisibility = (data && typeof data === 'object')
+        ? data
+        : (res.visibility && typeof res.visibility === 'object' ? res.visibility : {});
+      break;
+    case 'pkdLokasi':
+      STATE.pkdLokasi = typeof data === 'string'
+        ? data
+        : (typeof res.lokasi === 'string' ? res.lokasi : '');
+      break;
+    case 'formSettings':
+      STATE.formSettings = Array.isArray(data)
+        ? data
+        : (Array.isArray(res.fields) ? res.fields : []);
+      break;
+    case 'realtime':
+      STATE.realtime = (data && typeof data === 'object')
+        ? data
+        : (res.enabled !== undefined ? { enabled: Boolean(res.enabled) } : { enabled: false });
+      break;
+    case 'quizSettings':
+      STATE.quizSettings = (data && typeof data === 'object')
+        ? data
+        : (res.settings && typeof res.settings === 'object' ? res.settings : {});
+      break;
+  }
+}
+
+// ============================================================
+//   LOAD — PARALLEL (sequential batch, anti CORS storm) — v30.0.6
 // ============================================================
 async function loadParallel() {
   console.log('[AdminModule] Loading parallel (sequential batch)...');
   const t0 = Date.now();
 
-  try {
-    const circuit = typeof apiGetCircuitState === 'function' ? apiGetCircuitState() : null;
-    if (circuit && circuit.isOpen) {
-      throw new Error(
-        `Circuit open — server throttle (${circuit.failures} failures, ` +
-        `cooldown ${Math.round(circuit.remainingMs/1000)}s)`
-      );
-    }
-  } catch (e) {
-    if (String(e.message || '').includes('Circuit open')) throw e;
+  const initialCircuit = _checkCircuitOpen();
+  if (initialCircuit) {
+    throw new Error(
+      `Circuit open — server throttle (${initialCircuit.failures} failures, ` +
+      `cooldown ${Math.round((initialCircuit.remainingMs || 0) / 1000)}s)`
+    );
   }
 
+  // 🔥 FIX v30.0.6: entitas inti dimasukkan di awal dengan throttling BATCH_SIZE=2
   const tasks = [
+    { key: 'peserta',          fn: () => apiGetPesertaList() },
+    { key: 'sesi',             fn: () => apiGetSesiAbsen() },
+    { key: 'alumni',           fn: () => apiGetAlumniList() },
     { key: 'materi',           fn: () => apiGetMateriList() },
     { key: 'skrining',         fn: () => apiGetSkriningResponses() },
     { key: 'pretest',          fn: () => apiGetPretestResponses() },
@@ -398,32 +552,43 @@ async function loadParallel() {
     { key: 'rtl',              fn: () => apiGetRTLTasks() },
     { key: 'usulan',           fn: () => apiGetUsulanList() },
     { key: 'timInstruktur',    fn: () => apiGetTimInstrukturList() },
+    { key: 'angkatanPKDList',  fn: () => apiGetAngkatanPKDWithCount() },
     { key: 'loginMode',        fn: () => apiGetLoginMode() },
     { key: 'publicVisibility', fn: () => apiGetPublicVisibility() },
     { key: 'pkdLokasi',        fn: () => apiGetPKDLokasi() },
     { key: 'formSettings',     fn: () => apiGetFormSettings() },
     { key: 'realtime',         fn: () => apiGetRealtimeSetting() },
     { key: 'quizSettings',     fn: () => apiGetQuizSettings() },
-    { key: 'angkatanPKDList',  fn: () => apiGetAngkatanPKDWithCount() },
   ];
 
   const partialErrors = [];
+  let succeeded = 0;
 
   for (let i = 0; i < tasks.length; i += BATCH_SIZE) {
+    const openCircuit = _checkCircuitOpen();
+    if (openCircuit) {
+      const msg = `Circuit open — server throttle (cooldown ${Math.round((openCircuit.remainingMs || 0) / 1000)}s)`;
+      for (let j = i; j < tasks.length; j++) {
+        partialErrors.push({ key: tasks[j].key, error: msg });
+      }
+      console.warn(`[AdminModule] ⚠️ ${msg} — berhenti di batch ${Math.floor(i / BATCH_SIZE) + 1}`);
+      break;
+    }
+
     const batch = tasks.slice(i, i + BATCH_SIZE);
 
     console.log(
-      `[AdminModule] Batch ${Math.floor(i/BATCH_SIZE) + 1}/${Math.ceil(tasks.length/BATCH_SIZE)} ` +
-      `(${batch.length} items)`
+      `[AdminModule] Batch ${Math.floor(i / BATCH_SIZE) + 1}/${Math.ceil(tasks.length / BATCH_SIZE)} ` +
+      `(${batch.map(t => t.key).join(', ')})`
     );
 
     const results = await Promise.allSettled(
       batch.map(async (t) => {
         try {
-          const res = await t.fn();
+          const res = await withTimeout(t.fn(), PARALLEL_TASK_TIMEOUT_MS, t.key);
           return { key: t.key, res };
         } catch (e) {
-          return { key: t.key, error: e.message };
+          return { key: t.key, error: e.message || 'unknown' };
         }
       })
     );
@@ -440,34 +605,14 @@ async function loadParallel() {
         continue;
       }
       if (!res || !res.success) {
-        partialErrors.push({ key, error: res?.error || 'unknown' });
+        const errMsg = res?.error || 'unknown';
+        partialErrors.push({ key, error: errMsg });
+        console.warn(`[AdminModule] ⚠️ ${key}: ${errMsg}`);
         continue;
       }
 
-      const data = res.data;
-      switch (key) {
-        case 'materi':           STATE.materi = data || []; break;
-        case 'skrining':         STATE.skrining = data || []; break;
-        case 'pretest':          STATE.pretest = data || []; break;
-        case 'posttest':         STATE.posttest = data || []; break;
-        case 'kader':            STATE.kader = data || []; break;
-        case 'informasi':        STATE.informasi = data || []; break;
-        case 'absensi':          STATE.absensi = data || []; break;
-        case 'sertifikat':       STATE.sertifikat = data || []; break;
-        case 'digitalApprovals': STATE.digitalApprovals = data || []; break;
-        case 'asset':            STATE.asset = data || []; break;
-        case 'folders':          STATE.folders = data || []; break;
-        case 'rtl':              STATE.rtl = data || []; break;
-        case 'usulan':           STATE.usulan = data || []; break;
-        case 'timInstruktur':    STATE.timInstruktur = data || []; break;
-        case 'loginMode':        STATE.loginMode = data || { enabled: false }; break;
-        case 'publicVisibility': STATE.publicVisibility = data || {}; break;
-        case 'pkdLokasi':        STATE.pkdLokasi = data || ''; break;
-        case 'formSettings':     STATE.formSettings = data || []; break;
-        case 'realtime':         STATE.realtime = data || { enabled: false }; break;
-        case 'quizSettings':     STATE.quizSettings = data || {}; break;
-        case 'angkatanPKDList':  STATE.angkatanPKDList = data || []; break;
-      }
+      _applyTaskResult(key, res);
+      succeeded++;
     }
 
     if (i + BATCH_SIZE < tasks.length) {
@@ -475,73 +620,40 @@ async function loadParallel() {
     }
   }
 
-  try {
-    const [pesertaRes, sesiRes, alumniRes] = await Promise.allSettled([
-      apiGetPesertaList(),
-      apiGetSesiAbsen(),
-      apiGetAlumniList(),
-    ]);
-
-    if (pesertaRes.status === 'fulfilled' && pesertaRes.value?.success) {
-      STATE.peserta = pesertaRes.value.data || [];
-    } else {
-      partialErrors.push({ key: 'peserta', error: 'failed' });
-    }
-
-    if (sesiRes.status === 'fulfilled' && sesiRes.value?.success) {
-      STATE.sesi = sesiRes.value.data || [];
-    } else {
-      partialErrors.push({ key: 'sesi', error: 'failed' });
-    }
-
-    if (alumniRes.status === 'fulfilled' && alumniRes.value?.success) {
-      STATE.alumni = alumniRes.value.data || [];
-    } else {
-      partialErrors.push({ key: 'alumni', error: 'failed' });
-    }
-  } catch (e) {
-    partialErrors.push({ key: 'core', error: e.message });
-  }
-
   STATE.partialErrors = partialErrors;
   const elapsed = Date.now() - t0;
 
+  if (succeeded === 0 && partialErrors.length > 0) {
+    throw new Error(partialErrors[0].error || 'Semua request paralel gagal');
+  }
+
   console.log(
     `✅ [AdminModule] Parallel done in ${elapsed}ms — ` +
-    `${partialErrors.length} error(s)`
+    `${succeeded}/${tasks.length} ok, ${partialErrors.length} error(s)`,
+    {
+      peserta: STATE.peserta.length,
+      sesi: STATE.sesi.length,
+      skrining: STATE.skrining.length,
+      pretest: STATE.pretest.length,
+      posttest: STATE.posttest.length,
+      alumni: STATE.alumni.length,
+    }
   );
 
-  return { elapsed, source: 'parallel', errors: partialErrors.length };
+  return { elapsed, source: 'parallel', errors: partialErrors.length, succeeded };
 }
 
 // ============================================================
-//   LOAD ALL DATA (main entry)
+//   LOAD ALL DATA — v30.0.6 (promise-based, anti race)
 // ============================================================
-export async function loadAllData(force = false) {
-  const now = Date.now();
-
-  if (!force && isReady() && (now - STATE.lastSync) < TTL_FRESH_MS) {
-    console.log('[AdminModule] ⏭️ Skipped — data fresh');
-    return { success: true, skipped: true, source: 'cache' };
-  }
-
-  if (STATE.isLoading) {
-    console.log('[AdminModule] ⏳ Concurrent load detected — waiting...');
-    const startWait = Date.now();
-    while (STATE.isLoading && (Date.now() - startWait) < CONCURRENT_WAIT_MS) {
-      await new Promise(r => setTimeout(r, 100));
-    }
-    if (isReady()) {
-      return { success: true, skipped: true, source: 'wait' };
-    }
-  }
-
+async function _performLoad() {
   STATE.isLoading = true;
   STATE.lastError = null;
 
   const t0 = Date.now();
 
   try {
+    // ---- Attempt 1: batch ----
     try {
       const result = await loadBatch();
       STATE.lastSync = Date.now();
@@ -552,8 +664,10 @@ export async function loadAllData(force = false) {
       return { success: true, source: 'batch', elapsed: result.elapsed };
     } catch (batchErr) {
       console.warn('[AdminModule] Batch failed, fallback paralel:', batchErr.message);
+      await new Promise(r => setTimeout(r, FALLBACK_DELAY_MS));
     }
 
+    // ---- Attempt 2: parallel ----
     try {
       const result = await loadParallel();
       STATE.lastSync = Date.now();
@@ -569,8 +683,9 @@ export async function loadAllData(force = false) {
     } catch (parErr) {
       console.error('[AdminModule] Parallel failed:', parErr.message);
 
+      // 🔥 FIX v30.0.6: jangan perbarui STATE.lastSync saat fallback ke cache lama
       if (hasData()) {
-        STATE.lastSync = Date.now();
+        STATE.lastError = parErr.message;
         notifySubscribers('partial');
         return {
           success: true,
@@ -592,14 +707,55 @@ export async function loadAllData(force = false) {
   }
 }
 
+export async function loadAllData(force = false) {
+  const now = Date.now();
+
+  if (!force && isReady() && (now - STATE.lastSync) < TTL_FRESH_MS) {
+    console.log('[AdminModule] ⏭️ Skipped — data fresh');
+    return { success: true, skipped: true, source: 'cache' };
+  }
+
+  if (currentLoadPromise) {
+    if (force) {
+      console.log('[AdminModule] ⏳ Force refresh queued after current load...');
+      if (!queuedForceRefresh) {
+        queuedForceRefresh = currentLoadPromise
+          .catch(() => {})
+          .then(() => {
+            queuedForceRefresh = null;
+            return loadAllData(true);
+          });
+      }
+      return queuedForceRefresh;
+    }
+
+    console.log('[AdminModule] ⏳ Load in progress — waiting...');
+    try {
+      await currentLoadPromise;
+    } catch (e) { /* ignore */ }
+    return { success: true, skipped: true, source: 'wait' };
+  }
+
+  currentLoadPromise = _performLoad();
+  try {
+    return await currentLoadPromise;
+  } finally {
+    currentLoadPromise = null;
+  }
+}
+
 // ============================================================
 //   Refresh Angkatan PKD (manual)
 // ============================================================
 export async function refreshAngkatanPKD() {
   try {
-    const res = await apiGetAngkatanPKDWithCount();
+    const res = await withTimeout(
+      apiGetAngkatanPKDWithCount(),
+      PARALLEL_TASK_TIMEOUT_MS,
+      'AngkatanPKDWithCount'
+    );
     if (res && res.success) {
-      STATE.angkatanPKDList = res.data || [];
+      STATE.angkatanPKDList = Array.isArray(res.data) ? res.data : [];
       notifySubscribers('angkatan');
       return { success: true, count: STATE.angkatanPKDList.length };
     } else {
@@ -894,14 +1050,14 @@ export async function setPublicVisibility(data) {
 }
 
 // ============================================================
-//   ANGKATAN PKD — CRUD WRAPPER
+//   ANGKATAN PKD — CRUD WRAPPER (no double refresh)
 // ============================================================
 export async function addAngkatanPKD(nama, tahun, status, lokasi, tglMulai, tglSelesai) {
   try {
     const res = await apiAddAngkatanPKD(nama, tahun, status, lokasi, tglMulai, tglSelesai);
     if (res?.success) {
-      await refreshAngkatanPKD();
-      await _refresh();
+      if (MUTATION_REFRESH) await _refresh();
+      else await refreshAngkatanPKD();
     }
     return res;
   } catch (e) {
@@ -914,8 +1070,8 @@ export async function updateAngkatanPKD(data) {
   try {
     const res = await apiUpdateAngkatanPKD(data);
     if (res?.success) {
-      await refreshAngkatanPKD();
-      await _refresh();
+      if (MUTATION_REFRESH) await _refresh();
+      else await refreshAngkatanPKD();
     }
     return res;
   } catch (e) {
@@ -928,8 +1084,8 @@ export async function deleteAngkatanPKD(id) {
   try {
     const res = await apiDeleteAngkatanPKD(id);
     if (res?.success) {
-      await refreshAngkatanPKD();
-      await _refresh();
+      if (MUTATION_REFRESH) await _refresh();
+      else await refreshAngkatanPKD();
     }
     return res;
   } catch (e) {
@@ -1065,6 +1221,6 @@ export default { AdminModule };
 //   CONSOLE BANNER
 // ============================================================
 console.log(
-  '%c AdminModule v30.0.4 — Angkatan PKD Edition (Batch Fix) ',
+  '%c AdminModule v30.0.6 — Full Fix (Payload Validation + Safe Parallel + No Double Refresh) ',
   'background:#8b5cf6;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;'
 );
