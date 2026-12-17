@@ -1,18 +1,17 @@
 // ============================================================
-// VIEW: tanda-tangan.js — v48.0.3 FULL FIX EDITION
+// VIEW: tanda-tangan.js — v49.1.0 FULL FIX EDITION
 // ============================================================
-// ✅ FIX: Rekap menampilkan SEMUA peserta (approved) + status TTD
-// ✅ FIX: groupApprovals() tidak skip row jika peserta_nama kosong
-// ✅ FIX: refreshFromCache() dipanggil ulang setelah loadAllData
-// ✅ FIX: Log detail untuk debugging rekap
-// ✅ FIX: handleAddSelectedToQueue() — batch kecil + log detail
-// ✅ FIX: Timeout AddBulkToSignatureQueue & Queue (selaras api.js)
-// ✅ FIX: Dual Format TTD (Base64 v30 & Drive ID legacy)
-// ✅ FIX: Grouping Nama Peserta Case-Insensitive
-// ✅ FIX: Tombol "Buka Halaman" & "Salin Link" per Role
-// ✅ FIX: "Pilih Semua" mengikuti filter Lokasi/Pencarian aktif
-// ✅ FIX: Binding Tombol Modal Hapus & Download QR
-// ✅ FIX: Enter-to-Save Password Role & Anti-Double Submit
+// CHANGELOG v49.1.0 (dari v49.0.4):
+//   🔥 FIX: AddQueue "notFound" — nama dibersihkan (cleanName) + kirim
+//           alias field (peserta_nama, nama_lengkap, nama, nama_peserta, id)
+//   🔥 FIX: AddQueue auto-retry 1x dengan nama mentah (raw) jika server
+//           menjawab notFound / tidak ada yang masuk
+//   🔥 FIX: Pesan error menampilkan daftar nama notFound dari server
+//   🔥 FIX: groupApprovals — cocokkan peserta via ID lalu nama; approval
+//           yatim (tanpa peserta) tidak lagi menggandakan baris (92 vs 90)
+//   🔥 FIX: renderTable aman bila data belum siap; escape semua atribut
+//   ✅ KEEP: semua fitur v49.0.4 (cache password, parser fleksibel,
+//           verifikasi state aktual, QR role + sertifikat, delete TTD)
 // ============================================================
 
 import {
@@ -34,10 +33,19 @@ const ROLE_ORDER = ['ketua_pc', 'sekretaris', 'instruktur'];
 const ROLE_INPUT_MAP = { ketua_pc: 'passKetua', sekretaris: 'passSekretaris', instruktur: 'passInstruktur' };
 const ROLE_STATUS_MAP = { ketua_pc: 'statusKetua', sekretaris: 'statusSekretaris', instruktur: 'statusInstruktur' };
 
-const QUEUE_TIMEOUT_MS = 26000;
-const BULK_QUEUE_TIMEOUT_MS = 46000;
-const PASSWORD_TIMEOUT_MS = 15000;
-const QUEUE_MAX_RETRY = 3;
+const QUEUE_TIMEOUT_MS        = 45000;
+const PASSWORD_TIMEOUT_MS     = 45000;
+const QUEUE_MAX_RETRY         = 3;
+const PESERTA_WAIT_MAX_RETRY  = 15;
+const PASSWORD_MAX_RETRY      = 3;
+const CERT_FETCH_TIMEOUT_MS   = 20000;
+
+const ADD_QUEUE_BATCH_SIZE        = 10;
+const ADD_QUEUE_BATCH_TIMEOUT_MS  = 20000;
+const ADD_QUEUE_MIN_TIMEOUT_MS    = 40000;
+const ADD_QUEUE_MAX_TIMEOUT_MS    = 200000;
+
+const PW_CACHE_KEY = 'ttd_pw_status_v1';
 
 // ============================================================
 //   UTILITY HELPERS
@@ -45,7 +53,10 @@ const QUEUE_MAX_RETRY = 3;
 function withTimeout(promise, ms, label = 'API') {
   let timeoutId = null;
   const timeoutPromise = new Promise((_, reject) => {
-    timeoutId = setTimeout(() => reject(new Error(`Timeout ${label} after ${ms}ms`)), ms);
+    timeoutId = setTimeout(
+      () => reject(new Error(`Timeout ${label} after ${ms}ms`)),
+      ms
+    );
   });
   return Promise.race([promise, timeoutPromise]).finally(() => {
     if (timeoutId) clearTimeout(timeoutId);
@@ -54,6 +65,14 @@ function withTimeout(promise, ms, label = 'API') {
 
 function normalizeKey(s) {
   return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+// 🔥 Bersihkan spasi ganda / spasi ujung / karakter tak terlihat
+function cleanName(s) {
+  return String(s || '')
+    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function getPesertaLokasi(p) {
@@ -84,6 +103,122 @@ function copyTextToClipboard(text) {
       reject(e);
     }
   });
+}
+
+function readPwCache() {
+  try {
+    const raw = localStorage.getItem(PW_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+
+function writePwCache(obj) {
+  try {
+    localStorage.setItem(PW_CACHE_KEY, JSON.stringify(obj || {}));
+  } catch (e) { /* ignore */ }
+}
+
+// ============================================================
+//   RESPONSE PARSERS (AddQueue)
+// ============================================================
+function getNotFound(res) {
+  if (!res || typeof res !== 'object') return [];
+  const data = (res.data && typeof res.data === 'object') ? res.data : {};
+  const nf = data.notFound || data.not_found || res.notFound || res.not_found;
+  return Array.isArray(nf) ? nf.map(String) : [];
+}
+
+function extractAddResult(res) {
+  const out = { added: 0, skipped: 0, failed: 0, aborted: false, reason: '', notFound: [] };
+  if (!res || typeof res !== 'object') return out;
+
+  const data = (res.data && typeof res.data === 'object') ? res.data : {};
+
+  const pickNumber = (fields) => {
+    for (const f of fields) {
+      if (data[f] !== undefined && data[f] !== null && data[f] !== '') {
+        const n = Number(data[f]);
+        if (!isNaN(n)) return n;
+      }
+    }
+    for (const f of fields) {
+      if (res[f] !== undefined && res[f] !== null && res[f] !== '') {
+        const n = Number(res[f]);
+        if (!isNaN(n)) return n;
+      }
+    }
+    return 0;
+  };
+
+  const pickBool = (fields) => {
+    for (const f of fields) if (data[f] !== undefined) return !!data[f];
+    for (const f of fields) if (res[f] !== undefined) return !!res[f];
+    return false;
+  };
+
+  const pickString = (fields) => {
+    for (const f of fields) {
+      if (typeof data[f] === 'string' && data[f].length > 0) return data[f];
+    }
+    for (const f of fields) {
+      if (typeof res[f] === 'string' && res[f].length > 0) return res[f];
+    }
+    return '';
+  };
+
+  out.added   = pickNumber(['added', 'queued', 'peserta_added', 'success_count', 'successCount',
+                            'ok', 'count', 'done', 'processed', 'inserted', 'created', 'succeeded']);
+  out.skipped = pickNumber(['skipped', 'duplicates', 'already_exists', 'alreadyExists',
+                            'existing', 'skip', 'dupes', 'ignored']);
+  out.failed  = pickNumber(['failed', 'errors_count', 'error_count', 'errorCount',
+                            'fail', 'err', 'rejected']);
+  out.aborted = pickBool(['aborted', 'budget_exceeded', 'timed_out', 'timeout',
+                          'stopped', 'interrupted', 'partial']);
+  out.reason  = pickString(['error', 'reason', 'message', 'detail', 'details',
+                            'info', 'status', 'statusText', 'hint', 'warning', 'msg']);
+  out.notFound = getNotFound(res);
+  return out;
+}
+
+function extractHintFromResponse(res) {
+  if (!res) return '';
+  const data = (res.data && typeof res.data === 'object') ? res.data : {};
+
+  // 🔥 notFound dari server
+  const nf = getNotFound(res);
+  if (nf.length) {
+    return `${nf.length} peserta tidak ditemukan di server: ` +
+           nf.slice(0, 3).join(', ') + (nf.length > 3 ? ', …' : '');
+  }
+
+  const strFields = ['error', 'reason', 'message', 'detail', 'details', 'info',
+                     'status', 'statusText', 'hint', 'warning', 'msg'];
+  for (const f of strFields) {
+    if (typeof data[f] === 'string' && data[f].length > 0) return data[f];
+    if (typeof res[f] === 'string' && res[f].length > 0) return res[f];
+  }
+
+  if (data.current !== undefined && data.limit !== undefined) {
+    return `Queue ${data.current}/${data.limit}`;
+  }
+  if (data.queue_size !== undefined && data.max_size !== undefined) {
+    return `Queue ${data.queue_size}/${data.max_size}`;
+  }
+
+  const diagFields = ['processed', 'total', 'attempted', 'current', 'limit', 'max', 'remaining'];
+  const diag = {};
+  diagFields.forEach(f => { if (data[f] !== undefined) diag[f] = data[f]; });
+  if (Object.keys(diag).length > 0) return `Info: ${JSON.stringify(diag)}`;
+
+  try {
+    const keys = Object.keys(data);
+    if (keys.length > 0) {
+      const str = JSON.stringify(data);
+      return `Data: ${str.length > 180 ? str.substring(0, 180) + '...' : str}`;
+    }
+  } catch (e) { /* ignore */ }
+
+  return '';
 }
 
 // ============================================================
@@ -215,7 +350,7 @@ function ensureDOM() {
 }
 
 // ============================================================
-//   HELPER: PARSE & GROUP APPROVALS (v48.0.3)
+//   HELPER: PARSE & GROUP APPROVALS
 // ============================================================
 function parseApprovalRow(row, role) {
   const rawNama = String(row.nama || row.signer_name || '').trim();
@@ -228,13 +363,7 @@ function parseApprovalRow(row, role) {
     const signerName = parts.length > 1
       ? parts[parts.length - 1].trim()
       : (row.signer_name || ROLE_LABELS[role] || '');
-    return {
-      hasTtd: true,
-      signerName,
-      imgSrc: rawNama,
-      driveId: '',
-      timestamp,
-    };
+    return { hasTtd: true, signerName, imgSrc: rawNama, driveId: '', timestamp };
   }
 
   const isDriveId = rawDriveId.length > 10 && !/^\d+$/.test(rawDriveId);
@@ -247,77 +376,74 @@ function parseApprovalRow(row, role) {
   };
 }
 
+function emptyGroup(nama, id, lokasi) {
+  return {
+    peserta_nama: nama,
+    peserta_id: String(id || ''),
+    lokasi_pkd: lokasi || '—',
+    ketua_pc_hasTtd: false, ketua_pc_nama: '', ketua_pc_imgSrc: '', ketua_pc_driveId: '', ketua_pc_timestamp: '',
+    sekretaris_hasTtd: false, sekretaris_nama: '', sekretaris_imgSrc: '', sekretaris_driveId: '', sekretaris_timestamp: '',
+    instruktur_hasTtd: false, instruktur_nama: '', instruktur_imgSrc: '', instruktur_driveId: '', instruktur_timestamp: '',
+  };
+}
+
 function groupApprovals(rawList, pesertaList = []) {
   const map = {};
+  const keyById = {};
+  const hasPeserta = (pesertaList || []).length > 0;
 
-  const lokasiById = {};
-  const lokasiByName = {};
-  (pesertaList || []).forEach(p => {
-    if (p.id) lokasiById[String(p.id).trim()] = getPesertaLokasi(p) || '—';
-    if (p.nama_lengkap) lokasiByName[normalizeKey(p.nama_lengkap)] = getPesertaLokasi(p) || '—';
-  });
-
-  // 🔥 Base dari peserta approved
+  // 1) Basis: semua peserta aktif
   (pesertaList || []).forEach(p => {
     const status = String(p.status || '').toLowerCase().trim();
     if (status !== 'approved' && status !== 'active' && status !== '') return;
-    const nama = String(p.nama_lengkap || '').trim();
+    const nama = cleanName(p.nama_lengkap);
     if (!nama) return;
     const key = normalizeKey(nama);
-    if (!map[key]) {
-      map[key] = {
-        peserta_nama: nama,
-        peserta_id: String(p.id || ''),
-        lokasi_pkd: getPesertaLokasi(p) || '—',
-        ketua_pc_hasTtd: false, ketua_pc_nama: '', ketua_pc_imgSrc: '', ketua_pc_driveId: '', ketua_pc_timestamp: '',
-        sekretaris_hasTtd: false, sekretaris_nama: '', sekretaris_imgSrc: '', sekretaris_driveId: '', sekretaris_timestamp: '',
-        instruktur_hasTtd: false, instruktur_nama: '', instruktur_imgSrc: '', instruktur_driveId: '', instruktur_timestamp: '',
-      };
+    if (!map[key]) map[key] = emptyGroup(nama, p.id, getPesertaLokasi(p));
+    if (p.id !== undefined && p.id !== null && String(p.id).trim() !== '') {
+      keyById[String(p.id).trim()] = key;
     }
   });
 
-  // 🔥 Tambahkan approvals
+  // 2) Tempelkan approval
+  let orphan = 0;
   (rawList || []).forEach(row => {
-    let peserta = String(row.peserta_nama || row.nama_peserta || '').trim();
+    let key = '';
 
-    if (!peserta && row.peserta_id) {
-      const pid = String(row.peserta_id);
-      const found = (pesertaList || []).find(p => String(p.id) === pid);
-      if (found) peserta = String(found.nama_lengkap || '').trim();
-    }
+    // cocokkan via ID dulu
+    const pid = String(row.peserta_id || '').trim();
+    if (pid && keyById[pid]) key = keyById[pid];
 
-    if (!peserta) return;
-
-    const key = normalizeKey(peserta);
-    if (!map[key]) {
-      const pid = String(row.peserta_id || (/^\d+$/.test(String(row.driveId || '')) ? row.driveId : '') || '').trim();
-      let lokasi = '—';
-      if (pid && lokasiById[pid]) {
-        lokasi = lokasiById[pid];
-      } else if (lokasiByName[key]) {
-        lokasi = lokasiByName[key];
+    // lalu via nama
+    if (!key) {
+      const nama = cleanName(row.peserta_nama || row.nama_peserta || '');
+      if (nama) {
+        const k = normalizeKey(nama);
+        if (map[k]) key = k;
+        else if (!hasPeserta) {
+          // data peserta belum ada → buat baris sementara
+          map[k] = emptyGroup(nama, pid, '—');
+          key = k;
+        }
       }
-
-      map[key] = {
-        peserta_nama: peserta,
-        peserta_id: pid,
-        lokasi_pkd: lokasi,
-        ketua_pc_hasTtd: false, ketua_pc_nama: '', ketua_pc_imgSrc: '', ketua_pc_driveId: '', ketua_pc_timestamp: '',
-        sekretaris_hasTtd: false, sekretaris_nama: '', sekretaris_imgSrc: '', sekretaris_driveId: '', sekretaris_timestamp: '',
-        instruktur_hasTtd: false, instruktur_nama: '', instruktur_imgSrc: '', instruktur_driveId: '', instruktur_timestamp: '',
-      };
     }
+
+    if (!key) { orphan++; return; }
 
     const role = String(row.role || '').toLowerCase().trim();
-    if (ROLE_ORDER.includes(role)) {
-      const parsed = parseApprovalRow(row, role);
-      map[key][`${role}_hasTtd`] = parsed.hasTtd;
-      map[key][`${role}_nama`] = parsed.signerName;
-      map[key][`${role}_imgSrc`] = parsed.imgSrc;
-      map[key][`${role}_driveId`] = parsed.driveId;
-      map[key][`${role}_timestamp`] = parsed.timestamp;
-    }
+    if (!ROLE_ORDER.includes(role)) return;
+
+    const parsed = parseApprovalRow(row, role);
+    map[key][`${role}_hasTtd`] = parsed.hasTtd;
+    map[key][`${role}_nama`] = parsed.signerName;
+    map[key][`${role}_imgSrc`] = parsed.imgSrc;
+    map[key][`${role}_driveId`] = parsed.driveId;
+    map[key][`${role}_timestamp`] = parsed.timestamp;
   });
+
+  if (orphan > 0) {
+    console.warn(`[tanda-tangan] ${orphan} baris approval tidak cocok dengan peserta (diabaikan)`);
+  }
 
   return Object.values(map);
 }
@@ -356,7 +482,12 @@ const ctx = createViewContext(
     qrSertifikatCanvas: null,
     retryCount: 0,
     pollingTimer: null,
+    pesertaWaitTimer: null,
+    pwRetryTimer: null,
+    pesertaWaitRetryCount: 0,
+    pwRetryCount: 0,
     isLoadingQueue: false,
+    isLoadingPassword: false,
   },
   {
     watchTypes: ['all', 'ttd'],
@@ -364,14 +495,16 @@ const ctx = createViewContext(
       if (ctx.mounted) {
         refreshFromCache();
         ctx.state.retryCount = 0;
-        loadSignatureQueue();
+        if (!ctx.saving && AdminModule.getPesertaList().length > 0) {
+          loadSignatureQueue();
+        }
       }
     },
   }
 );
 
 // ============================================================
-//   MOUNT
+//   MOUNT — NON-BLOCKING
 // ============================================================
 export async function mount() {
   if (ctx.mounted) return unmount;
@@ -392,10 +525,15 @@ export async function mount() {
     qrSertifikatCanvas: null,
     retryCount: 0,
     pollingTimer: null,
+    pesertaWaitTimer: null,
+    pwRetryTimer: null,
+    pesertaWaitRetryCount: 0,
+    pwRetryCount: 0,
     isLoadingQueue: false,
+    isLoadingPassword: false,
   });
 
-  // Render kartu halaman tanda tangan per role
+  // Kartu halaman tanda tangan per role
   const signRow = getEl('signRoleCardsRow');
   if (signRow) {
     signRow.innerHTML = ROLE_ORDER.map((r, i) => {
@@ -422,28 +560,55 @@ export async function mount() {
     }).join('');
   }
 
-  // Render awal dari cache
+  applyPasswordCache();
   refreshFromCache();
-
-  // Bind semua event
   bindEvents();
 
-  // Subscribe data real-time / cache
-  await ctx.subscribeToData();
+  try {
+    await ctx.subscribeToData();
+  } catch (e) {
+    console.warn('[tanda-tangan] subscribeToData error:', e);
+  }
 
-  // 🔥 v48.0.3: Delayed refresh
-  setTimeout(() => {
-    if (ctx.mounted) {
-      console.log('[tanda-tangan] delayed refreshFromCache');
-      refreshFromCache();
-    }
-  }, 1500);
-
-  // Muat antrean & status password
-  loadSignatureQueue();
-  loadPasswordStatus();
+  // Jangan await — jalan di background
+  initData().catch(err => {
+    console.warn('[tanda-tangan] initData error:', err);
+  });
 
   return unmount;
+}
+
+// ============================================================
+//   INIT DATA — SERIALIZED, NON-BLOCKING
+// ============================================================
+async function initData() {
+  if (!AdminModule.hasData() && !AdminModule.getState().isLoading) {
+    console.log('[tanda-tangan] initData: trigger loadAllData()');
+    AdminModule.loadAllData().catch(e => {
+      console.warn('[tanda-tangan] loadAllData error:', e);
+    });
+  }
+
+  console.log('[tanda-tangan] initData: waiting for AdminModule data...');
+  const ready = await AdminModule.ensureDataReady(90000);
+  console.log(`[tanda-tangan] initData: data ready=${ready}`);
+
+  if (!ctx.mounted) return;
+
+  refreshFromCache();
+
+  // Serial: queue dulu, baru password (hindari LockService Apps Script)
+  try {
+    await loadSignatureQueue(true);
+  } catch (e) {
+    console.warn('[tanda-tangan] loadSignatureQueue error:', e);
+  }
+
+  if (!ctx.mounted) return;
+
+  loadPasswordStatus().catch(e => {
+    console.warn('[tanda-tangan] loadPasswordStatus error:', e);
+  });
 }
 
 // ============================================================
@@ -454,10 +619,12 @@ export function unmount() {
   ctx.mounted = false;
   ctx.saving = false;
 
-  if (ctx.state.pollingTimer) {
-    clearTimeout(ctx.state.pollingTimer);
-    ctx.state.pollingTimer = null;
-  }
+  ['pollingTimer', 'pesertaWaitTimer', 'pwRetryTimer'].forEach(key => {
+    if (ctx.state[key]) {
+      clearTimeout(ctx.state[key]);
+      ctx.state[key] = null;
+    }
+  });
 
   ctx.cleanup();
   cleanupBootstrapArtifacts();
@@ -472,16 +639,35 @@ export function unmount() {
 }
 
 // ============================================================
-//   REFRESH FROM CACHE — v48.0.3
+//   REFRESH FROM CACHE
 // ============================================================
 function refreshFromCache() {
+  const state = AdminModule.getState();
   const pesertaList = AdminModule.getPesertaList() || [];
   const rawApprovals = AdminModule.getDigitalApprovals() || [];
 
-  console.log(`[tanda-tangan] refreshFromCache: peserta=${pesertaList.length}, rawApprovals=${rawApprovals.length}`);
+  console.log(
+    `[tanda-tangan] refreshFromCache: peserta=${pesertaList.length}, ` +
+    `rawApprovals=${rawApprovals.length}, isLoading=${state.isLoading}`
+  );
+
+  if (pesertaList.length === 0 && state.isLoading) {
+    const table = getEl('signatureTable');
+    const tbody = table?.querySelector('tbody');
+    if (tbody) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7" class="text-center py-5 text-muted">
+            <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+            Memuat data peserta...
+          </td>
+        </tr>`;
+    }
+    if (getEl('ttdParticipantCount')) getEl('ttdParticipantCount').textContent = '…';
+    return;
+  }
 
   ctx.state.grouped = groupApprovals(rawApprovals, pesertaList);
-
   console.log(`[tanda-tangan] grouped=${ctx.state.grouped.length}`);
 
   populateRekapPkdFilter(ctx.state.grouped);
@@ -506,9 +692,8 @@ function populateRekapPkdFilter(grouped) {
       `<option value="${escapeHtml(loc)}">${escapeHtml(loc)}</option>`
     ).join('');
 
-  if (lokasiSet.has(currentVal)) {
-    selectEl.value = currentVal;
-  } else {
+  if (lokasiSet.has(currentVal)) selectEl.value = currentVal;
+  else {
     selectEl.value = '';
     ctx.state.rekapPkdFilter = '';
   }
@@ -535,6 +720,7 @@ function bindEvents() {
   ctx.on(getEl('adminRefreshQueueBtn'), 'click', e => {
     const restore = setBtnLoading(e.currentTarget, true);
     ctx.state.retryCount = 0;
+    ctx.state.pesertaWaitRetryCount = 0;
     loadSignatureQueue(true).finally(restore);
   });
   ctx.on(getEl('adminAddSelectedToQueueBtn'), 'click', handleAddSelectedToQueue);
@@ -578,19 +764,34 @@ function bindEvents() {
     const nama = btn.dataset.removeQueue;
     if (!confirm(`Hapus "${nama}" dari queue?`)) return;
     btn.disabled = true;
+
+    const isStillInQueue = () => ctx.state.queueList.some(
+      q => normalizeKey(q.peserta_nama) === normalizeKey(nama)
+    );
+
     try {
-      const res = await withTimeout(removeFromSignatureQueue(nama), QUEUE_TIMEOUT_MS, 'RemoveQueue');
-      if (res && res.success) {
+      await withTimeout(removeFromSignatureQueue(nama), QUEUE_TIMEOUT_MS, 'RemoveQueue');
+      await loadSignatureQueue(true);
+      if (!isStillInQueue()) {
         showToast(`"${nama}" dihapus dari queue`, 'success');
-        ctx.state.retryCount = 0;
-        await loadSignatureQueue(true);
       } else {
-        showToast(`❌ ${res?.error || 'Gagal hapus dari queue'}`, 'error');
+        showToast(`⚠️ "${nama}" masih ada di queue (server menolak)`, 'warning');
       }
+      ctx.state.retryCount = 0;
     } catch (err) {
-      showToast(`❌ ${err.message}`, 'error');
+      console.warn('[RemoveQueue] error:', err);
+      try {
+        await loadSignatureQueue(true);
+        if (!isStillInQueue()) {
+          showToast(`"${nama}" dihapus (meski timeout)`, 'warning');
+        } else {
+          showToast(`❌ ${err.message}`, 'error');
+        }
+      } catch (e2) {
+        showToast(`❌ ${err.message}`, 'error');
+      }
     } finally {
-      if (btn) btn.disabled = false;
+      btn.disabled = false;
     }
   });
 
@@ -617,6 +818,16 @@ function bindEvents() {
         if (saveBtn) savePassword(role, saveBtn);
       }
     });
+
+    const statusEl = getEl(ROLE_STATUS_MAP[role]);
+    if (statusEl) {
+      statusEl.style.cursor = 'pointer';
+      statusEl.title = 'Klik untuk cek ulang status password';
+      ctx.on(statusEl, 'click', () => {
+        ctx.state.pwRetryCount = 0;
+        loadPasswordStatus(true);
+      });
+    }
   });
 
   ctx.on(document, 'click', e => {
@@ -638,9 +849,10 @@ function bindEvents() {
 
     const imgBase64 = e.target.closest('[data-preview-base64]');
     if (imgBase64) {
-      const win = window.open('', '_blank', 'noopener');
+      const win = window.open('', '_blank');
       if (win) {
-        win.document.write(`<html><head><title>Preview TTD</title></head><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f8fafc;"><img src="${imgBase64.dataset.previewBase64}" style="max-width:90%;max-height:90vh;border:1px solid #cbd5e1;background:#fff;padding:16px;border-radius:12px;"></body></html>`);
+        const safeSrc = String(imgBase64.dataset.previewBase64 || '').replace(/"/g, '&quot;');
+        win.document.write(`<html><head><title>Preview TTD</title></head><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f8fafc;"><img src="${safeSrc}" style="max-width:90%;max-height:90vh;border:1px solid #cbd5e1;background:#fff;padding:16px;border-radius:12px;"></body></html>`);
         win.document.close();
       }
       return;
@@ -672,11 +884,16 @@ function bindEvents() {
 }
 
 // ============================================================
-//   LOAD SIGNATURE QUEUE
+//   LOAD SIGNATURE QUEUE — parser fleksibel
 // ============================================================
 async function loadSignatureQueue(force = false) {
   const el = getEl('adminCandidateList');
   if (!el) return;
+
+  if (ctx.saving && !force) {
+    console.log('[Queue] Skip load — saving in progress');
+    return;
+  }
 
   if (ctx.state.isLoadingQueue && !force) return;
   ctx.state.isLoadingQueue = true;
@@ -690,17 +907,25 @@ async function loadSignatureQueue(force = false) {
     el.innerHTML = '<div class="col-12 text-center py-3 text-muted fw-bold"><i class="bi bi-hourglass-split me-2"></i>Memuat antrean dari server...</div>';
   }
 
-  let queueData = [];
-  let apiSuccess = false;
+  let queueData = null;
   let apiError = null;
 
   try {
     const res = await withTimeout(getSignatureQueue(), QUEUE_TIMEOUT_MS, 'SignatureQueue');
-    if (res && res.success) {
-      queueData = Array.isArray(res.data) ? res.data : [];
-      apiSuccess = true;
-    } else if (res && res.error) {
-      apiError = res.error;
+    if (Array.isArray(res)) {
+      queueData = res;
+    } else if (res && typeof res === 'object') {
+      if (Array.isArray(res.data)) queueData = res.data;
+      else if (res.data && typeof res.data === 'object') {
+        if (Array.isArray(res.data.queue)) queueData = res.data.queue;
+        else if (Array.isArray(res.data.items)) queueData = res.data.items;
+        else if (Array.isArray(res.data.list)) queueData = res.data.list;
+        else if (Array.isArray(res.data.data)) queueData = res.data.data;
+      } else if (Array.isArray(res.queue)) queueData = res.queue;
+      else if (Array.isArray(res.items)) queueData = res.items;
+
+      if (queueData === null && res.success === true) queueData = [];
+      if (queueData === null && res.error) apiError = res.error;
     }
   } catch (e) {
     apiError = e.message || 'Timeout';
@@ -711,11 +936,13 @@ async function loadSignatureQueue(force = false) {
 
   if (!ctx.mounted) return;
 
-  if (!apiSuccess) {
+  if (queueData === null) {
     if (ctx.state.retryCount < QUEUE_MAX_RETRY) {
       ctx.state.retryCount++;
       el.innerHTML = `<div class="col-12 text-center py-3 text-warning fw-bold"><i class="bi bi-arrow-repeat me-2"></i>Gagal memuat antrean (${ctx.state.retryCount}/${QUEUE_MAX_RETRY}). Mencoba lagi...</div>`;
-      ctx.state.pollingTimer = setTimeout(() => loadSignatureQueue(true), 1500);
+      ctx.state.pollingTimer = setTimeout(() => {
+        if (ctx.mounted) loadSignatureQueue(true);
+      }, 1500);
       return;
     }
 
@@ -746,9 +973,30 @@ async function loadSignatureQueue(force = false) {
   const peserta = AdminModule.getPesertaList() || [];
 
   if (peserta.length === 0) {
-    el.innerHTML = '<div class="col-12 text-center text-muted py-3"><i class="bi bi-hourglass-split me-1"></i>Menunggu data peserta...</div>';
+    el.innerHTML = `
+      <div class="col-12 text-center text-muted py-3">
+        <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+        Menunggu data peserta...
+      </div>`;
+
+    ctx.state.pesertaWaitRetryCount = (ctx.state.pesertaWaitRetryCount || 0) + 1;
+
+    if (ctx.state.pesertaWaitRetryCount <= PESERTA_WAIT_MAX_RETRY) {
+      ctx.state.pesertaWaitTimer = setTimeout(() => {
+        if (ctx.mounted && !ctx.saving) loadSignatureQueue(true);
+      }, 2000);
+    } else {
+      el.innerHTML = `
+        <div class="col-12 text-center text-danger py-3">
+          <i class="bi bi-exclamation-triangle fs-4 d-block mb-2"></i>
+          <div class="fw-bold">Data peserta belum tersedia</div>
+          <div class="small text-muted mb-2">Klik "Segarkan Antrean" untuk mencoba lagi</div>
+        </div>`;
+    }
     return;
   }
+
+  ctx.state.pesertaWaitRetryCount = 0;
 
   const candidates = peserta.filter(p => {
     const st = String(p.status || '').toLowerCase().trim();
@@ -773,7 +1021,6 @@ async function loadSignatureQueue(force = false) {
 function getFilteredCandidates(searchQuery = '') {
   const lokasiFilter = (getEl('adminQueueLokasiFilter')?.value || '').toLowerCase();
   let candidates = ctx.state.candidateList;
-
   if (lokasiFilter) {
     candidates = candidates.filter(p => getPesertaLokasi(p).toLowerCase() === lokasiFilter);
   }
@@ -846,7 +1093,7 @@ function renderAdminCandidateList(searchQuery = '') {
   el.innerHTML = candidates.map(p => `
     <div class="col-md-6 col-lg-4">
       <label class="d-flex align-items-center gap-2 p-2 border rounded bg-light" style="cursor:pointer;">
-        <input type="checkbox" class="form-check-input queue-candidate-checkbox" value="${escapeHtml(p.nama_lengkap)}" data-id="${p.id}" ${ctx.state.selectedQueueCandidateIds.has(String(p.id)) ? 'checked' : ''}>
+        <input type="checkbox" class="form-check-input queue-candidate-checkbox" value="${escapeHtml(p.nama_lengkap)}" data-id="${escapeHtml(String(p.id))}" ${ctx.state.selectedQueueCandidateIds.has(String(p.id)) ? 'checked' : ''}>
         <div style="min-width:0;flex:1;">
           <div class="fw-semibold small text-truncate">${escapeHtml(p.nama_lengkap)}</div>
           <div class="text-muted text-truncate" style="font-size:0.7rem;">${escapeHtml(getPesertaLokasi(p) || '-')}</div>
@@ -873,83 +1120,212 @@ function updateAdminSelectedCount() {
 }
 
 // ============================================================
-//   HANDLER: ADD SELECTED TO QUEUE — v48.0.3 ROBUST
+//   HANDLER: ADD SELECTED TO QUEUE — v49.1.0
+//   - nama dibersihkan + alias field
+//   - auto-retry 1x dengan nama mentah bila notFound
+//   - verifikasi state aktual
 // ============================================================
+function buildQueueItem(p, useRaw) {
+  const raw = String(p.nama_lengkap || '');
+  const nama = useRaw ? raw : cleanName(raw);
+  const id = String(p.id).trim();
+  return {
+    peserta_nama: nama,
+    nama_lengkap: nama,
+    nama_peserta: nama,
+    nama,
+    peserta_id: id,
+    id,
+    selected_by: 'admin',
+    notes: '',
+  };
+}
+
+async function runAddBulk(items, btnEl) {
+  const batchCount = Math.ceil(items.length / ADD_QUEUE_BATCH_SIZE);
+  const dynamicTimeout = Math.min(
+    ADD_QUEUE_MAX_TIMEOUT_MS,
+    Math.max(ADD_QUEUE_MIN_TIMEOUT_MS, batchCount * ADD_QUEUE_BATCH_TIMEOUT_MS + 30000)
+  );
+  console.log(`[AddQueue] kirim ${items.length} item → ${batchCount} batch, timeout=${dynamicTimeout}ms`);
+
+  const showProgress = (done, total) => {
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    btnEl.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>${done}/${total} (${pct}%)`;
+  };
+
+  return withTimeout(
+    addBulkToSignatureQueue(items, 'admin', (progress) => {
+      if (progress) showProgress(progress.done, progress.total);
+    }),
+    dynamicTimeout,
+    'AddBulkToSignatureQueue'
+  );
+}
+
 async function handleAddSelectedToQueue(e) {
   if (ctx.saving) return;
 
-  const items = Array.from(ctx.state.selectedQueueCandidateIds).map(id => {
-    const p = ctx.state.candidateList.find(x => String(x.id) === String(id));
-    return p ? {
-      peserta_nama: p.nama_lengkap,
-      peserta_id: String(id),
-      selected_by: 'admin',
-      notes: ''
-    } : null;
-  }).filter(Boolean);
+  const selectionSnapshot = new Set(ctx.state.selectedQueueCandidateIds);
 
-  if (!items.length) {
+  const selectedPeserta = Array.from(selectionSnapshot)
+    .map(id => ctx.state.candidateList.find(x => String(x.id) === String(id)))
+    .filter(Boolean);
+
+  if (!selectedPeserta.length) {
     showToast('Pilih minimal 1 peserta', 'warning');
     return;
   }
 
+  const selectedNames = selectedPeserta.map(p => cleanName(p.nama_lengkap));
+
+  const queueSizeBefore = ctx.state.queueList.length;
+  const queueSetBefore = new Set(ctx.state.queueList.map(q => normalizeKey(q.peserta_nama)));
+
+  const genuinelyNew = selectedNames.filter(n => !queueSetBefore.has(normalizeKey(n)));
+  if (genuinelyNew.length === 0) {
+    showToast('Semua peserta yang dipilih sudah ada di antrean', 'warning');
+    ctx.state.selectedQueueCandidateIds.clear();
+    renderAdminCandidateList();
+    updateAdminSelectedCount();
+    return;
+  }
+
   ctx.saving = true;
-  const restore = setBtnLoading(e.currentTarget, true);
+  const btnEl = e.currentTarget;
+  const originalHtml = btnEl.innerHTML;
+  const restore = setBtnLoading(btnEl, true);
+
+  console.log('[AddQueue] ═══════════════════════════════════');
+  console.log(`[AddQueue] START: ${selectedPeserta.length} item, queue BEFORE: ${queueSizeBefore}`);
+
+  const computeState = () => {
+    const after = new Set(ctx.state.queueList.map(q => normalizeKey(q.peserta_nama)));
+    return {
+      added: selectedNames.filter(n => after.has(normalizeKey(n))),
+      notAdded: selectedNames.filter(n => !after.has(normalizeKey(n))),
+    };
+  };
 
   try {
-    console.log(`[AddQueue] Sending ${items.length} items...`);
+    // ---- Percobaan 1: nama dibersihkan ----
+    let res = await runAddBulk(selectedPeserta.map(p => buildQueueItem(p, false)), btnEl);
+    console.log('[AddQueue] Response #1:', res);
 
-    const res = await withTimeout(
-      addBulkToSignatureQueue(items, 'admin'),
-      BULK_QUEUE_TIMEOUT_MS,
-      'AddBulkToSignatureQueue'
-    );
+    await loadSignatureQueue(true);
+    let { added, notAdded } = computeState();
 
-    console.log('[AddQueue] Response:', res);
-
-    if (res && res.success) {
-      const data = res.data || {};
-      const added = Number(data.added || 0);
-      const skipped = Number(data.skipped || 0);
-      const total = Number(data.total_items || 0);
-
-      ctx.state.selectedQueueCandidateIds.clear();
-
-      if (added > 0) {
-        let msg = `✅ ${added} peserta ditambahkan`;
-        if (skipped > 0) msg += ` (${skipped} sudah ada)`;
-        showToast(msg, 'success');
-      } else if (skipped > 0) {
-        showToast(`⚠️ Semua ${skipped} peserta sudah ada di antrean`, 'warning');
-      } else {
-        showToast(`⚠️ Tidak ada peserta ditambahkan (total: ${total})`, 'warning');
-      }
-
-      ctx.state.retryCount = 0;
-      await loadSignatureQueue(true);
-    } else {
-      const errMsg = (res && res.error) || 'Gagal menambahkan ke antrean';
-      showToast(`❌ ${errMsg}`, 'error');
-      console.error('[AddQueue] Failed:', res);
-
-      if (res && res._errorType === 'timeout') {
-        ctx.state.retryCount = 0;
+    // ---- Percobaan 2: nama mentah (untuk yang gagal & notFound) ----
+    const nf1 = getNotFound(res);
+    if (notAdded.length > 0 && (nf1.length > 0 || added.length === 0)) {
+      console.warn('[AddQueue] Retry dengan nama mentah untuk', notAdded.length, 'peserta');
+      const retryPeserta = selectedPeserta.filter(p => notAdded.includes(cleanName(p.nama_lengkap)));
+      if (retryPeserta.length) {
+        try {
+          const res2 = await runAddBulk(retryPeserta.map(p => buildQueueItem(p, true)), btnEl);
+          console.log('[AddQueue] Response #2:', res2);
+          // gabungkan notFound dari percobaan terakhir untuk pesan
+          res = res2;
+        } catch (retryErr) {
+          console.warn('[AddQueue] Retry error:', retryErr);
+        }
         await loadSignatureQueue(true);
+        ({ added, notAdded } = computeState());
       }
     }
+
+    const parsed = extractAddResult(res);
+    const addedCount = added.length;
+    const notAddedCount = notAdded.length;
+
+    console.log('[AddQueue] VERIFY STATE:', {
+      queueSizeBefore,
+      queueSizeAfter: ctx.state.queueList.length,
+      addedCount,
+      notAddedCount,
+      notAddedNames: notAdded,
+      parsed,
+    });
+
+    if (addedCount > 0 && notAddedCount === 0) {
+      ctx.state.selectedQueueCandidateIds.clear();
+      const mismatchHint = res?.success === false ? ' (server melaporkan gagal tapi data masuk)' : '';
+      showToast(
+        `✅ ${addedCount} peserta berhasil ditambahkan${mismatchHint}`,
+        res?.success === false ? 'warning' : 'success'
+      );
+      ctx.state.retryCount = 0;
+
+    } else if (addedCount > 0 && notAddedCount > 0) {
+      // sisakan hanya yang gagal sebagai pilihan
+      const failedIds = new Set(
+        selectedPeserta
+          .filter(p => notAdded.includes(cleanName(p.nama_lengkap)))
+          .map(p => String(p.id))
+      );
+      ctx.state.selectedQueueCandidateIds = failedIds;
+      renderAdminCandidateList();
+      updateAdminSelectedCount();
+
+      let msg = `⚠️ ${addedCount} ditambahkan, ${notAddedCount} gagal`;
+      if (parsed.aborted) msg += ' (dihentikan: budget)';
+      const hint = extractHintFromResponse(res);
+      if (hint) msg += ` — ${hint}`;
+      showToast(msg, 'warning');
+      ctx.state.retryCount = 0;
+
+    } else {
+      const errHint = extractHintFromResponse(res);
+      const errMsg = errHint
+        || 'Server tidak mengembalikan detail. Kemungkinan: quota Apps Script habis, LockService conflict, atau request ditolak.';
+
+      showToast(`❌ Tidak ada peserta ditambahkan. ${errMsg}`, 'error');
+      console.error('[AddQueue] ❌ TRUE FAILURE:', { response: res, parsed, errHint });
+
+      ctx.state.selectedQueueCandidateIds = selectionSnapshot;
+      renderAdminCandidateList();
+      updateAdminSelectedCount();
+      ctx.state.retryCount = 0;
+    }
+
   } catch (err) {
-    console.error('[AddQueue] Exception:', err);
-    showToast(`❌ ${err.message || 'Timeout. Memeriksa ulang antrean...'}`, 'error');
+    console.error('[AddQueue] ❌ Exception:', err);
+
+    let verified = false;
+    let actuallyAdded = [];
+    try {
+      await loadSignatureQueue(true);
+      actuallyAdded = computeState().added;
+      verified = true;
+    } catch (verifyErr) {
+      console.warn('[AddQueue] Verify failed:', verifyErr);
+    }
+
+    if (verified && actuallyAdded.length > 0 && actuallyAdded.length === selectedNames.length) {
+      ctx.state.selectedQueueCandidateIds.clear();
+      showToast(`⚠️ Timeout, tapi semua ${actuallyAdded.length} berhasil masuk`, 'success');
+    } else if (verified && actuallyAdded.length > 0) {
+      ctx.state.selectedQueueCandidateIds.clear();
+      showToast(`⚠️ Timeout, ${actuallyAdded.length}/${selectedNames.length} berhasil masuk`, 'warning');
+    } else {
+      showToast(`❌ ${err.message || 'Timeout'} — tidak ada yang berhasil`, 'error');
+      ctx.state.selectedQueueCandidateIds = selectionSnapshot;
+      renderAdminCandidateList();
+      updateAdminSelectedCount();
+    }
     ctx.state.retryCount = 0;
-    await loadSignatureQueue(true);
+
   } finally {
     ctx.saving = false;
+    btnEl.innerHTML = originalHtml;
     restore();
+    updateAdminSelectedCount();
+    console.log('[AddQueue] ═══════════════════════════════════');
   }
 }
 
 // ============================================================
-//   HANDLER: CLEAR QUEUE
+//   HANDLER: CLEAR QUEUE — verifikasi state
 // ============================================================
 async function handleClearQueue(e) {
   if (ctx.saving || !ctx.state.queueList.length) return;
@@ -959,18 +1335,26 @@ async function handleClearQueue(e) {
   const restore = setBtnLoading(e.currentTarget, true);
 
   try {
-    const res = await withTimeout(clearSignatureQueue(), QUEUE_TIMEOUT_MS, 'ClearQueue');
-    if (res && res.success) {
-      const removed = res.data?.removed ?? res.removed ?? ctx.state.queueList.length;
-      showToast(`✅ ${removed} peserta dihapus dari antrean`, 'success');
-      ctx.state.retryCount = 0;
-      await loadSignatureQueue(true);
+    await withTimeout(clearSignatureQueue(), QUEUE_TIMEOUT_MS, 'ClearQueue');
+    await loadSignatureQueue(true);
+    if (ctx.state.queueList.length === 0) {
+      showToast('✅ Antrean berhasil dikosongkan', 'success');
     } else {
-      showToast(`❌ ${res?.error || 'Gagal kosongkan antrean'}`, 'error');
+      showToast(`⚠️ Antrean masih berisi ${ctx.state.queueList.length} peserta`, 'warning');
     }
+    ctx.state.retryCount = 0;
   } catch (err) {
     console.error('[ClearQueue] Error:', err);
-    showToast(`❌ ${err.message || 'Timeout'}`, 'error');
+    try {
+      await loadSignatureQueue(true);
+      if (ctx.state.queueList.length === 0) {
+        showToast('✅ Antrean kosong (meski timeout)', 'warning');
+      } else {
+        showToast(`❌ ${err.message || 'Timeout'}`, 'error');
+      }
+    } catch (e2) {
+      showToast(`❌ ${err.message || 'Timeout'}`, 'error');
+    }
   } finally {
     ctx.saving = false;
     restore();
@@ -1005,7 +1389,7 @@ function handleSelectAllCandidates() {
 }
 
 // ============================================================
-//   RENDER TABLE REKAP — v48.0.3
+//   RENDER TABLE REKAP
 // ============================================================
 function renderTable() {
   const table = getEl('signatureTable');
@@ -1071,15 +1455,19 @@ function renderTable() {
 }
 
 // ============================================================
-//   HANDLER: REFRESH
+//   HANDLER: REFRESH — NON-BLOCKING PASSWORD
 // ============================================================
 async function handleRefresh(e) {
   const restore = setBtnLoading(e.currentTarget, true);
   try {
+    ctx.state.retryCount = 0;
+    ctx.state.pesertaWaitRetryCount = 0;
     await AdminModule.loadAllData(true);
     refreshFromCache();
-    ctx.state.retryCount = 0;
-    await Promise.all([loadSignatureQueue(true), loadPasswordStatus()]);
+    await loadSignatureQueue(true);
+
+    loadPasswordStatus(true).catch(() => {});
+
     showToast('Data berhasil diperbarui', 'success');
   } catch (err) {
     showToast(`❌ ${err.message}`, 'error');
@@ -1141,7 +1529,6 @@ function showQRGroup(pesertaNama) {
   if (!pesertaNama) return;
 
   ensureDOM();
-
   ctx.state.qrRoleCanvases = {};
   ctx.state.qrSertifikatCanvas = null;
 
@@ -1151,12 +1538,7 @@ function showQRGroup(pesertaNama) {
   const targetKey = normalizeKey(pesertaNama);
   const grouped = ctx.state.grouped.find(g => normalizeKey(g.peserta_nama) === targetKey);
 
-  const data = grouped || {
-    peserta_nama: pesertaNama,
-    ketua_pc_hasTtd: false, ketua_pc_nama: '-', ketua_pc_driveId: '', ketua_pc_timestamp: '',
-    sekretaris_hasTtd: false, sekretaris_nama: '-', sekretaris_driveId: '', sekretaris_timestamp: '',
-    instruktur_hasTtd: false, instruktur_nama: '-', instruktur_driveId: '', instruktur_timestamp: '',
-  };
+  const data = grouped || emptyGroup(pesertaNama, '', '—');
 
   try {
     renderQRRoleCards(data);
@@ -1242,7 +1624,7 @@ function renderQRRoleCards(grouped) {
       const roleKey = btn.dataset.downloadRoleQr;
       const canvas = ctx.state.qrRoleCanvases[roleKey];
       const role = roles.find(r => r.key === roleKey);
-      if (!canvas) {
+      if (!canvas || typeof canvas.toDataURL !== 'function') {
         showToast('QR belum siap', 'warning');
         return;
       }
@@ -1274,8 +1656,15 @@ async function renderQRSertifikat(grouped) {
 
   if (!cert || !cert.nomor_sertifikat) {
     try {
-      const res = await callApi('getUploadedCertificates', {}, 'GET');
-      const list = (res && res.data) ? res.data : (Array.isArray(res) ? res : []);
+      const res = await withTimeout(
+        callApi('getUploadedCertificates', {}, 'GET'),
+        CERT_FETCH_TIMEOUT_MS,
+        'GetCertificates'
+      );
+      let list = [];
+      if (Array.isArray(res)) list = res;
+      else if (res && Array.isArray(res.data)) list = res.data;
+      else if (res && res.data && Array.isArray(res.data.list)) list = res.data.list;
       cert = list.find(c => normalizeKey(c.nama_peserta) === targetKey);
     } catch (e) {
       console.warn('[TandaTanganView] Fetch cert error:', e);
@@ -1448,34 +1837,146 @@ async function executeDelete(e) {
 }
 
 // ============================================================
-//   PASSWORD STATUS + SAVE
+//   PASSWORD STATUS — CACHE + RETRY + NON-BLOCKING
 // ============================================================
-async function loadPasswordStatus() {
-  try {
-    const res = await withTimeout(callApi('getSignPasswords', {}, 'GET'), PASSWORD_TIMEOUT_MS, 'GetSignPasswords');
-    if (res && res.success && res.data) {
-      Object.keys(ROLE_STATUS_MAP).forEach(r => {
-        const el = getEl(ROLE_STATUS_MAP[r]);
-        if (!el) return;
+function applyPasswordCache() {
+  const cache = readPwCache();
+  if (!cache) return;
 
-        let configured = false;
-        const val = res.data[r];
-        if (val && typeof val === 'object') configured = !!val.configured;
-        else configured = !!val;
+  Object.keys(ROLE_STATUS_MAP).forEach(r => {
+    const el = getEl(ROLE_STATUS_MAP[r]);
+    if (!el) return;
+    const configured = !!cache[r];
+    el.textContent = configured ? '✅ Tersimpan' : '⚠ Belum diset';
+    el.className = configured ? 'text-success ms-2' : 'text-warning ms-2';
+  });
+}
 
-        el.textContent = configured ? '✅ Tersimpan' : '⚠ Belum diset';
-        el.className = configured ? 'text-success ms-2' : 'text-warning ms-2';
-      });
-    }
-  } catch (e) {
-    console.warn('[TandaTanganView] loadPasswordStatus error:', e.message);
-    Object.keys(ROLE_STATUS_MAP).forEach(r => {
-      const el = getEl(ROLE_STATUS_MAP[r]);
-      if (el) {
-        el.textContent = '—';
-        el.className = 'text-muted ms-2';
+function extractPasswordPayload(res) {
+  if (!res || typeof res !== 'object') return null;
+
+  const candidates = [];
+  if (res.data && typeof res.data === 'object') candidates.push(res.data);
+  if (res.passwords && typeof res.passwords === 'object') candidates.push(res.passwords);
+  if (res.signPasswords && typeof res.signPasswords === 'object') candidates.push(res.signPasswords);
+  if (res.data?.passwords && typeof res.data.passwords === 'object') candidates.push(res.data.passwords);
+  if (res.data?.signPasswords && typeof res.data.signPasswords === 'object') candidates.push(res.data.signPasswords);
+  candidates.push(res);
+
+  for (const payload of candidates) {
+    if (!payload || typeof payload !== 'object') continue;
+
+    const hasRoleKey = ROLE_ORDER.some(r => payload[r] !== undefined);
+    const hasConfigured = payload.configured && typeof payload.configured === 'object';
+    if (!hasRoleKey && !hasConfigured) continue;
+
+    const out = {};
+    ROLE_ORDER.forEach(r => {
+      let val = payload[r];
+      if (val === undefined && hasConfigured) val = payload.configured[r];
+      if (val === undefined) {
+        out[r] = false;
+        return;
+      }
+      if (val && typeof val === 'object') {
+        out[r] = !!(val.configured ?? val.is_set ?? val.isSet ?? val.exists ?? val.status);
+      } else if (typeof val === 'string') {
+        const lower = val.toLowerCase();
+        out[r] = !(lower === '' || lower === 'false' || lower === '0' || lower === 'no' || lower === 'unset');
+      } else {
+        out[r] = !!val;
       }
     });
+    return out;
+  }
+  return null;
+}
+
+function renderPasswordStatus(statusMap, opts = {}) {
+  const { cached = false, error = false } = opts;
+  Object.keys(ROLE_STATUS_MAP).forEach(r => {
+    const el = getEl(ROLE_STATUS_MAP[r]);
+    if (!el) return;
+
+    const configured = !!statusMap[r];
+    if (error && !cached) {
+      el.textContent = '⚠ Gagal cek (klik)';
+      el.className = 'text-muted ms-2';
+    } else {
+      el.textContent = configured ? '✅ Tersimpan' : '⚠ Belum diset';
+      el.className = configured ? 'text-success ms-2' : 'text-warning ms-2';
+    }
+    if (cached) el.title = 'Status dari cache (klik untuk cek ulang)';
+    else if (error) el.title = 'Klik untuk coba cek ulang';
+    else el.title = 'Klik untuk cek ulang status password';
+  });
+}
+
+async function loadPasswordStatus(force = false) {
+  if (ctx.state.isLoadingPassword) {
+    console.log('[TandaTanganView] loadPasswordStatus: already loading, skip');
+    return;
+  }
+
+  ctx.state.isLoadingPassword = true;
+
+  if (ctx.state.pwRetryTimer) {
+    clearTimeout(ctx.state.pwRetryTimer);
+    ctx.state.pwRetryTimer = null;
+  }
+
+  let payload = null;
+  let apiError = null;
+
+  try {
+    const res = await withTimeout(
+      callApi('getSignPasswords', {}, 'GET'),
+      PASSWORD_TIMEOUT_MS,
+      'GetSignPasswords'
+    );
+
+    console.log('[TandaTanganView] getSignPasswords response:', res);
+
+    payload = extractPasswordPayload(res);
+    if (payload) {
+      writePwCache(payload);
+      renderPasswordStatus(payload);
+      ctx.state.pwRetryCount = 0;
+    } else if (res && res.success === true) {
+      const empty = { ketua_pc: false, sekretaris: false, instruktur: false };
+      writePwCache(empty);
+      renderPasswordStatus(empty);
+      ctx.state.pwRetryCount = 0;
+    } else {
+      apiError = (res && res.error) || 'Respons tidak dikenali';
+    }
+  } catch (e) {
+    apiError = e.message || 'Timeout';
+    console.warn('[TandaTanganView] loadPasswordStatus error:', apiError);
+  } finally {
+    ctx.state.isLoadingPassword = false;
+  }
+
+  if (!ctx.mounted) return;
+
+  if (apiError) {
+    const cache = readPwCache();
+    if (cache) {
+      renderPasswordStatus(cache, { cached: true });
+    } else {
+      renderPasswordStatus({ ketua_pc: false, sekretaris: false, instruktur: false }, { error: true });
+    }
+
+    if (ctx.state.pwRetryCount < PASSWORD_MAX_RETRY) {
+      ctx.state.pwRetryCount++;
+      const delay = 2000 * Math.pow(2, ctx.state.pwRetryCount - 1); // 2s, 4s, 8s
+      console.log(`[TandaTanganView] Password status retry ${ctx.state.pwRetryCount}/${PASSWORD_MAX_RETRY} in ${delay}ms`);
+      ctx.state.pwRetryTimer = setTimeout(() => {
+        if (ctx.mounted) loadPasswordStatus();
+      }, delay);
+    } else {
+      console.warn('[TandaTanganView] Password status max retry reached. Klik status untuk cek ulang.');
+    }
   }
 }
 
@@ -1499,12 +2000,22 @@ async function savePassword(role, btn) {
       PASSWORD_TIMEOUT_MS,
       'UpdateSignPassword'
     );
-    if (res && res.success) {
+
+    const isSuccess = res && (res.success === true || res.updated === true || res.data?.updated === true);
+    if (isSuccess) {
       showToast(`Password ${ROLE_LABELS[role] || ''} berhasil diubah`, 'success');
       input.value = '';
-      await loadPasswordStatus();
+
+      const cache = readPwCache() || {};
+      cache[role] = true;
+      writePwCache(cache);
+      renderPasswordStatus(cache);
+
+      ctx.state.pwRetryCount = 0;
+      loadPasswordStatus().catch(() => {});
     } else {
-      showToast(`❌ ${res?.error || 'Gagal simpan password'}`, 'error');
+      const errMsg = (res && res.error) || extractHintFromResponse(res) || 'Gagal simpan password';
+      showToast(`❌ ${errMsg}`, 'error');
     }
   } catch (err) {
     showToast(`❌ ${err.message}`, 'error');
