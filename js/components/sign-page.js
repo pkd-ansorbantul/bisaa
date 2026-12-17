@@ -1,19 +1,16 @@
 // ============================================================
-// js/components/sign-page.js — v29.0.0 PRODUCTION READY
+// js/components/sign-page.js — v31.0.0 FULL FIX + SUCCESS OVERLAY
 // ============================================================
-// FITUR:
-// ✅ TTD bertingkat: Ketua PC -> Sekretaris -> Instruktur
-// ✅ Queue Ketua PC (peserta dipilih admin via Lokasi PKD)
-// ✅ Bulk sign dengan daftar peserta eksplisit (fix "Daftar peserta kosong")
-// ✅ Fallback per-peserta jika bulk gagal
-// ✅ Password verification dengan caching (tidak reset saat edit)
-// ✅ Race condition guard (eligibleList, isSubmitting)
-// ✅ Peserta matching robust (normalisasi case/whitespace)
-// ✅ Retry mechanism untuk network error
-// ✅ Full error handling + user feedback
-// ✅ Memory leak prevention (destroy, listener cleanup)
-// ✅ Resize handler dengan debounce
-// ✅ QR/sertifikat ready (semua TTD tersimpan)
+// CHANGELOG v31.0.0 (dari v30.0.3):
+//   ✅ NEW: Success overlay "BERHASIL" besar — TIDAK redirect otomatis
+//   ✅ NEW: Tombol manual "Buka Halaman <NextRole>" (link biasa)
+//   ✅ NEW: Tombol "TTD Peserta Lain" (reload) & "Kembali ke Dashboard"
+//   ✅ NEW: Info blok "tahap Anda selesai, halaman berikut dibuka terpisah"
+//   ✅ NEW: Tahap terakhir (Instruktur) → info "sertifikat siap"
+//   ✅ KEEP: Semua fitur v30.0.3 (queue, bulk, password cache, retry, fallback)
+//   ✅ FIX: Hapus window.scrollTo + await loadPeserta setelah sukses
+//   ✅ FIX: loadPeserta di background (non-blocking) setelah overlay
+//   ✅ FIX: Guard double-submit saat overlay tampil
 // ============================================================
 
 import {
@@ -23,6 +20,7 @@ import {
   getUserData,
   loadAuthState,
   getPesertaList,
+  getAlumniList,
   submitDigitalSignature,
   bulkSignForRole,
   getSignatureOrderStatus,
@@ -48,6 +46,13 @@ const REQUIRED_ROLES_BEFORE = {
   instruktur: ['ketua_pc', 'sekretaris'],
 };
 
+// Mapping role → next role + URL (untuk tombol manual di overlay)
+const NEXT_ROLE_MAP = {
+  ketua_pc:   { label: 'Sekretaris', url: '/bisaa/sign_sekretaris.html' },
+  sekretaris: { label: 'Instruktur', url: '/bisaa/sign_instruktur.html' },
+  instruktur: null,
+};
+
 // ============================================================
 // UTILITAS
 // ============================================================
@@ -55,13 +60,28 @@ function normalizeKey(s) {
   return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-function getLokasiPKD(p) {
-  return String((p && (p.lokasi_pkd || p.utusan)) || '').trim();
+function getNamaLengkap(p) {
+  if (!p) return '';
+  return String(p.nama_lengkap || p.nama || p.nama_peserta || p.peserta_nama || '').trim();
 }
 
-function isPesertaActive(p) {
-  const st = String((p && p.status) || '').toLowerCase().trim();
-  return st === 'approved' || st === 'active' || st === '';
+function getLokasiPKD(p) {
+  return String((p && (p.lokasi_pkd || p.angkatan || p.utusan)) || '').trim();
+}
+
+function isPesertaEligiblePool(p) {
+  if (!p) return false;
+  if (p._isAlumni || p._fromQueue) return true;
+  const st = String(p.status || '').toLowerCase().trim();
+  return st === 'approved' || st === 'active' || st === 'alumni' || st === 'lulus' || st === '';
+}
+
+function extractArray(res) {
+  if (!res) return [];
+  if (Array.isArray(res)) return res;
+  if (res.data && Array.isArray(res.data.data)) return res.data.data;
+  if (Array.isArray(res.data)) return res.data;
+  return [];
 }
 
 function sleep(ms) {
@@ -73,10 +93,8 @@ async function retryAsync(fn, maxRetries = API_RETRY_COUNT, delayMs = API_RETRY_
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       const result = await fn();
-      // Jika result adalah object dengan success=false, jangan retry untuk error logic
       if (result && typeof result === 'object' && result.success === false) {
         const errMsg = String(result.error || '').toLowerCase();
-        // Retry hanya untuk network/timeout error, bukan logic error
         if (errMsg.includes('network') || errMsg.includes('timeout') || errMsg.includes('fetch')) {
           lastError = new Error(result.error);
           if (attempt < maxRetries) {
@@ -95,6 +113,237 @@ async function retryAsync(fn, maxRetries = API_RETRY_COUNT, delayMs = API_RETRY_
     }
   }
   throw lastError || new Error('Retry failed');
+}
+
+// ============================================================
+// SUCCESS OVERLAY — BERHASIL besar, NO REDIRECT
+// ============================================================
+function showSignSuccessState(opts) {
+  const {
+    roleLabel = 'Penanda Tangan',
+    pesertaNama = 'peserta',
+    count = 1,
+    isBulk = false,
+    isFallback = false,
+    nextRole = null,
+    nextUrl = null,
+  } = opts || {};
+
+  const old = document.getElementById('signSuccessOverlay');
+  if (old) old.remove();
+
+  const form = document.getElementById('signForm');
+  if (form) form.style.display = 'none';
+
+  const overlay = document.createElement('div');
+  overlay.id = 'signSuccessOverlay';
+  overlay.setAttribute('role', 'status');
+  overlay.setAttribute('aria-live', 'assertive');
+
+  const subText = isBulk && count > 1
+    ? `Tanda tangan <strong>${escapeHtml(roleLabel)}</strong> berhasil disimpan untuk <strong>${count} peserta</strong>.`
+    : `Tanda tangan <strong>${escapeHtml(roleLabel)}</strong> untuk <strong>${escapeHtml(pesertaNama)}</strong> berhasil disimpan.`;
+
+  const nextBlock = nextRole
+    ? `
+      <div class="success-next">
+        <i class="bi bi-info-circle-fill" aria-hidden="true"></i>
+        <div>
+          Tahap Anda <strong>selesai</strong>.<br>
+          Halaman <strong>${escapeHtml(nextRole)}</strong> dibuka <strong>terpisah</strong> —
+          bukan redirect otomatis. Silakan buka dari dashboard TTD atau minta
+          <strong>${escapeHtml(nextRole)}</strong> membuka halaman TTD-nya sendiri.
+        </div>
+      </div>`
+    : `
+      <div class="success-next success-next-final">
+        <i class="bi bi-patch-check-fill" aria-hidden="true"></i>
+        <div>
+          Ini adalah <strong>tahap terakhir</strong>.<br>
+          Sertifikat peserta sudah siap digenerate dari dashboard.
+        </div>
+      </div>`;
+
+  const fallbackNote = isFallback
+    ? `<div class="success-fallback"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Diproses via fallback per-peserta.</div>`
+    : '';
+
+  const nextBtn = (nextRole && nextUrl)
+    ? `<a href="${escapeHtml(nextUrl)}" class="success-btn success-btn-primary">
+         <i class="bi bi-arrow-right-circle-fill" aria-hidden="true"></i>
+         Buka Halaman ${escapeHtml(nextRole)}
+       </a>`
+    : '';
+
+  overlay.innerHTML = `
+    <style>
+      #signSuccessOverlay {
+        position: fixed; inset: 0;
+        background: rgba(248, 250, 252, 0.97);
+        backdrop-filter: blur(6px);
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+        z-index: 9998;
+        padding: 2rem 1.25rem;
+        text-align: center;
+        animation: signSuccessFadeIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+        overflow-y: auto;
+      }
+      @keyframes signSuccessFadeIn {
+        from { opacity: 0; transform: scale(0.96); }
+        to   { opacity: 1; transform: scale(1); }
+      }
+      #signSuccessOverlay .success-check {
+        width: 96px; height: 96px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #16a34a, #15803d);
+        color: #fff;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 3.5rem;
+        box-shadow: 0 12px 36px rgba(22, 163, 74, 0.4);
+        margin-bottom: 1.5rem;
+        flex-shrink: 0;
+        animation: signSuccessPop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+        animation-delay: 0.15s;
+      }
+      @keyframes signSuccessPop {
+        0%   { transform: scale(0); opacity: 0; }
+        60%  { transform: scale(1.15); opacity: 1; }
+        100% { transform: scale(1); opacity: 1; }
+      }
+      #signSuccessOverlay .success-title {
+        font-size: clamp(2.25rem, 9vw, 3.75rem);
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: #14532d;
+        line-height: 1.05;
+        margin-bottom: 0.6rem;
+      }
+      #signSuccessOverlay .success-sub {
+        font-size: 1rem;
+        color: #475569;
+        max-width: 440px;
+        line-height: 1.6;
+        margin-bottom: 0.5rem;
+      }
+      #signSuccessOverlay .success-sub strong { color: #0f172a; }
+      #signSuccessOverlay .success-role {
+        display: inline-flex; align-items: center; gap: 0.4rem;
+        margin-top: 0.5rem;
+        padding: 0.4rem 1rem;
+        border-radius: 9999px;
+        background: #dcfce7;
+        color: #166534;
+        font-size: 0.85rem;
+        font-weight: 600;
+        border: 1px solid #86efac;
+      }
+      #signSuccessOverlay .success-next {
+        margin-top: 1.5rem;
+        padding: 0.9rem 1.25rem;
+        border-radius: 16px;
+        background: #eff6ff;
+        border: 1.5px solid #bfdbfe;
+        color: #1e40af;
+        font-size: 0.87rem;
+        line-height: 1.55;
+        max-width: 440px;
+        display: flex; align-items: flex-start; gap: 0.6rem;
+        text-align: left;
+      }
+      #signSuccessOverlay .success-next.success-next-final {
+        background: #f0fdf4;
+        border-color: #86efac;
+        color: #14532d;
+      }
+      #signSuccessOverlay .success-next i {
+        font-size: 1.15rem; flex-shrink: 0; margin-top: 1px;
+      }
+      #signSuccessOverlay .success-fallback {
+        margin-top: 0.75rem;
+        font-size: 0.8rem;
+        color: #92400e;
+        background: #fef3c7;
+        padding: 0.4rem 0.9rem;
+        border-radius: 9999px;
+        display: inline-flex; align-items: center; gap: 0.35rem;
+      }
+      #signSuccessOverlay .success-actions {
+        margin-top: 1.75rem;
+        display: flex; flex-direction: column; gap: 0.6rem;
+        width: 100%; max-width: 320px;
+      }
+      #signSuccessOverlay .success-btn {
+        border-radius: 9999px;
+        padding: 0.8rem 1.5rem;
+        font-weight: 600;
+        font-size: 0.92rem;
+        display: inline-flex; align-items: center; justify-content: center;
+        gap: 0.5rem;
+        text-decoration: none;
+        transition: all 0.25s;
+        cursor: pointer;
+        border: none;
+        font-family: inherit;
+      }
+      #signSuccessOverlay .success-btn-primary {
+        background: linear-gradient(135deg, #2563eb, #1e4bb3);
+        color: #fff;
+        box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+      }
+      #signSuccessOverlay .success-btn-primary:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 25px rgba(37, 99, 235, 0.4);
+        color: #fff;
+      }
+      #signSuccessOverlay .success-btn-outline {
+        background: #fff;
+        color: #475569;
+        border: 1.5px solid #e2e8f0;
+      }
+      #signSuccessOverlay .success-btn-outline:hover {
+        border-color: #16a34a;
+        color: #16a34a;
+        background: #f0fdf4;
+      }
+      @media (max-width: 480px) {
+        #signSuccessOverlay .success-check {
+          width: 80px; height: 80px; font-size: 2.75rem;
+        }
+        #signSuccessOverlay .success-next { font-size: 0.82rem; padding: 0.8rem 1rem; }
+      }
+    </style>
+
+    <div class="success-check" aria-hidden="true">
+      <i class="bi bi-check-lg"></i>
+    </div>
+    <div class="success-title">BERHASIL</div>
+    <div class="success-sub">${subText}</div>
+    <div class="success-role">
+      <i class="bi bi-patch-check-fill" aria-hidden="true"></i>
+      ${escapeHtml(roleLabel)} tersimpan
+    </div>
+    ${nextBlock}
+    ${fallbackNote}
+    <div class="success-actions">
+      ${nextBtn}
+      <a href="/bisaa/app.html#/admin/tanda-tangan" class="success-btn success-btn-outline">
+        <i class="bi bi-grid-1x2-fill" aria-hidden="true"></i>
+        Kembali ke Dashboard TTD
+      </a>
+      <button type="button" class="success-btn success-btn-outline" id="signSuccessAnotherBtn">
+        <i class="bi bi-plus-circle" aria-hidden="true"></i>
+        TTD Peserta Lain
+      </button>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const anotherBtn = overlay.querySelector('#signSuccessAnotherBtn');
+  if (anotherBtn) {
+    anotherBtn.addEventListener('click', () => window.location.reload());
+  }
 }
 
 // ============================================================
@@ -163,6 +412,7 @@ export function initSignPage(config) {
     isLoadingPeserta: false,
     loadPesertaPromise: null,
     submitInProgress: false,
+    successOverlayShown: false,
   };
 
   // ============================================================
@@ -215,7 +465,7 @@ export function initSignPage(config) {
       const role = getUserRole();
       const userData = getUserData() || {};
 
-      if (role === 'admin' || role === 'ketua_pac') {
+      if (role === 'admin' || role === 'superadmin' || role === 'ketua_pac') {
         el.userInfo.className = 'user-info-badge logged';
         el.userInfo.innerHTML = `
           <i class="bi bi-person-check-fill" aria-hidden="true"></i>
@@ -308,7 +558,7 @@ export function initSignPage(config) {
         const newRect = el.sigCanvas.getBoundingClientRect();
         const newW = Math.max(newRect.width, 300);
 
-        el.sigCanvas.width = newW * newRatio;
+        el.sigCanvas.width = newW * ratio;
         el.sigCanvas.height = h * newRatio;
         el.sigCanvas.style.width = newW + 'px';
         el.sigCanvas.style.height = h + 'px';
@@ -387,12 +637,9 @@ export function initSignPage(config) {
       )
       .join('');
 
-    const namesPreview = state.eligibleList
-      .slice(0, 8)
-      .map(p => `<span class="badge bg-white text-dark border fw-normal">${escapeHtml(p.nama_lengkap)}</span>`)
+    const allNamesHtml = state.eligibleList
+      .map((p, i) => `<span class="badge bg-white text-dark border fw-normal py-1 px-2">${i + 1}. ${escapeHtml(getNamaLengkap(p))}</span>`)
       .join('');
-
-    const remainingCount = Math.max(0, state.eligibleList.length - 8);
 
     summaryEl.innerHTML = `
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
@@ -402,18 +649,16 @@ export function initSignPage(config) {
         </div>
         <div class="d-flex flex-wrap gap-1">${badgesHtml}</div>
       </div>
-      <div class="d-flex flex-wrap gap-1">
-        ${namesPreview}
-        ${remainingCount > 0 ? `<span class="badge bg-secondary-subtle text-secondary">+${remainingCount} peserta lainnya</span>` : ''}
+      <div class="d-flex flex-wrap gap-1" style="max-height: 170px; overflow-y: auto;">
+        ${allNamesHtml}
       </div>
     `;
   }
 
   // ============================================================
-  // LOAD PESERTA (dengan race condition guard)
+  // LOAD PESERTA + ALUMNI + QUEUE
   // ============================================================
   async function loadPeserta() {
-    // Guard: jika sudah loading, return promise yang sama
     if (state.isLoadingPeserta && state.loadPesertaPromise) {
       return state.loadPesertaPromise;
     }
@@ -421,17 +666,19 @@ export function initSignPage(config) {
     state.isLoadingPeserta = true;
     state.loadPesertaPromise = (async () => {
       try {
-        const [pesertaRes, statusRes, queueRes] = await Promise.all([
-          retryAsync(() => getPesertaList({ status: 'approved' })),
+        const [pesertaSettled, alumniSettled, statusSettled, queueSettled] = await Promise.allSettled([
+          retryAsync(() => getPesertaList({})),
+          retryAsync(() => getAlumniList()),
           retryAsync(() => getSignatureOrderStatus()),
           retryAsync(() => getSignatureQueue()),
         ]);
 
         if (state.destroyed) return;
 
-        const list = (pesertaRes && Array.isArray(pesertaRes.data))
-          ? pesertaRes.data
-          : (Array.isArray(pesertaRes) ? pesertaRes : []);
+        const pesertaRaw = pesertaSettled.status === 'fulfilled' ? extractArray(pesertaSettled.value) : [];
+        const alumniRaw  = alumniSettled.status === 'fulfilled'  ? extractArray(alumniSettled.value)  : [];
+        const statusRes  = statusSettled.status === 'fulfilled'  ? statusSettled.value : null;
+        const queueRes   = queueSettled.status === 'fulfilled'   ? queueSettled.value  : null;
 
         const rawStatusMap = (statusRes && statusRes.success && statusRes.data && typeof statusRes.data === 'object')
           ? statusRes.data
@@ -445,22 +692,62 @@ export function initSignPage(config) {
 
         const queueList = (queueRes && queueRes.success && Array.isArray(queueRes.data))
           ? queueRes.data
-          : [];
+          : extractArray(queueRes);
         state.queueList = queueList;
+
+        const mergedList = [];
+        const seenIds = new Set();
+        const seenNames = new Set();
+
+        function addToPool(raw, isAlumni) {
+          const nama = getNamaLengkap(raw);
+          if (!nama) return;
+          const id = String(raw.id || raw.peserta_id || '').trim();
+          const key = normalizeKey(nama);
+          if (id && seenIds.has(id)) return;
+          if (seenNames.has(key)) return;
+
+          if (id) seenIds.add(id);
+          seenNames.add(key);
+          mergedList.push({
+            ...raw,
+            id,
+            nama_lengkap: nama,
+            _isAlumni: isAlumni,
+          });
+        }
+
+        pesertaRaw.forEach(p => addToPool(p, false));
+        alumniRaw.forEach(a => addToPool(a, true));
 
         const queueSet = {};
         queueList.forEach(q => {
-          const qn = normalizeKey(q && q.peserta_nama);
-          if (qn) queueSet[qn] = true;
+          const qNama = getNamaLengkap(q);
+          const qId = String((q && (q.peserta_id || q.id)) || '').trim();
+          const qn = normalizeKey(qNama);
+          if (!qn) return;
+          queueSet[qn] = true;
+
+          if (!seenNames.has(qn) && (!qId || !seenIds.has(qId))) {
+            if (qId) seenIds.add(qId);
+            seenNames.add(qn);
+            mergedList.push({
+              id: qId,
+              nama_lengkap: qNama,
+              lokasi_pkd: (q && q.notes) || 'Antrean Admin',
+              utusan: '',
+              status: 'approved',
+              _fromQueue: true,
+            });
+          }
         });
 
         const isInQueue = (key, row) => Boolean(queueSet[key] || (row && row._inQueue === true));
 
         if (IS_KETUA) {
-          // Ketua PC: peserta yang sudah dipilih admin ke queue & belum di-TTD Ketua PC
-          state.eligibleList = list.filter(p => {
-            if (!isPesertaActive(p)) return false;
-            const key = normalizeKey(p.nama_lengkap);
+          state.eligibleList = mergedList.filter(p => {
+            if (!isPesertaEligiblePool(p)) return false;
+            const key = normalizeKey(getNamaLengkap(p));
             if (!key || !isInQueue(key, statusMap[key])) return false;
             const row = statusMap[key] || {};
             return row.ketua_pc !== true;
@@ -469,7 +756,8 @@ export function initSignPage(config) {
           state.eligibleByName = {};
           state.lokasiGroups = {};
           state.eligibleList.forEach(p => {
-            const key = normalizeKey(p.nama_lengkap);
+            const nama = getNamaLengkap(p);
+            const key = normalizeKey(nama);
             if (key && !state.eligibleByName[key]) state.eligibleByName[key] = p;
 
             const loc = getLokasiPKD(p) || 'Tidak diketahui';
@@ -482,13 +770,12 @@ export function initSignPage(config) {
           return;
         }
 
-        // Sekretaris & Instruktur: wajib urutan bertingkat
         const requiredRoles = REQUIRED_ROLES_BEFORE[ROLE] || [];
         const hasAnyQueue = queueList.length > 0 || Object.values(statusMap).some(r => r && r._inQueue === true);
 
-        state.eligibleList = list.filter(p => {
-          if (!isPesertaActive(p)) return false;
-          const key = normalizeKey(p.nama_lengkap);
+        state.eligibleList = mergedList.filter(p => {
+          if (!isPesertaEligiblePool(p)) return false;
+          const key = normalizeKey(getNamaLengkap(p));
           if (!key) return false;
 
           const row = statusMap[key] || {};
@@ -507,7 +794,8 @@ export function initSignPage(config) {
         state.lokasiGroups = {};
 
         state.eligibleList.forEach(p => {
-          const key = normalizeKey(p.nama_lengkap);
+          const nama = getNamaLengkap(p);
+          const key = normalizeKey(nama);
           if (key && !state.eligibleByName[key]) state.eligibleByName[key] = p;
 
           const loc = getLokasiPKD(p) || 'Tidak diketahui';
@@ -581,11 +869,12 @@ export function initSignPage(config) {
 
     html += '<optgroup label="👤 Peserta Individual">';
     const sorted = state.eligibleList.slice().sort((a, b) =>
-      String(a.nama_lengkap || '').localeCompare(String(b.nama_lengkap || ''), 'id')
+      getNamaLengkap(a).localeCompare(getNamaLengkap(b), 'id')
     );
     sorted.forEach(p => {
+      const nama = getNamaLengkap(p);
       const locLabel = getLokasiPKD(p) || '-';
-      html += `<option value="${escapeHtml(p.nama_lengkap)}">${escapeHtml(p.nama_lengkap)} — ${escapeHtml(locLabel)}</option>`;
+      html += `<option value="${escapeHtml(nama)}">${escapeHtml(nama)} — ${escapeHtml(locLabel)}</option>`;
     });
     html += '</optgroup>';
 
@@ -609,7 +898,6 @@ export function initSignPage(config) {
     clearTimeout(state.passwordCheckTimer);
     const pwd = el.passwordInput.value;
 
-    // Jika password sama dengan yang sudah verified, jangan reset lock
     if (state.passwordVerified && pwd === state.verifiedPasswordValue) {
       return;
     }
@@ -683,7 +971,7 @@ export function initSignPage(config) {
     if (state.eligibleByName[key]) return state.eligibleByName[key];
     for (let i = 0; i < state.eligibleList.length; i++) {
       const p = state.eligibleList[i];
-      if (normalizeKey(p.nama_lengkap) === key) return p;
+      if (normalizeKey(getNamaLengkap(p)) === key) return p;
     }
     return null;
   }
@@ -694,13 +982,13 @@ export function initSignPage(config) {
   async function handleSubmit(e) {
     e.preventDefault();
     if (state.isSubmitting || state.submitInProgress || state.destroyed) return;
+    if (state.successOverlayShown) return;
     clearResult();
 
     const pesertaVal = IS_KETUA ? '__ALL__' : (el.pesertaSelect?.value || '').trim();
     const nama = (el.namaInput?.value || '').trim();
     const password = (el.passwordInput?.value || '');
 
-    // Validasi input
     if (!IS_KETUA && !pesertaVal) {
       showResult('Pilih peserta terlebih dahulu.', 'warning');
       el.pesertaSelect?.focus();
@@ -728,7 +1016,6 @@ export function initSignPage(config) {
 
     const originalText = el.submitText?.textContent || 'Simpan';
 
-    // Verifikasi password jika belum verified atau password berubah
     if (!state.passwordVerified || password !== state.verifiedPasswordValue) {
       if (el.submitText) el.submitText.textContent = 'Memverifikasi…';
       try {
@@ -749,7 +1036,6 @@ export function initSignPage(config) {
       }
     }
 
-    // Tentukan mode & target
     let mode = 'single';
     let targetLabel = pesertaVal;
     let filterLokasi = null;
@@ -776,7 +1062,6 @@ export function initSignPage(config) {
       return;
     }
 
-    // Konfirmasi untuk bulk
     if (mode === 'bulk') {
       const count = targetPeserta.length;
       let confirmMsg = `⚠️ KONFIRMASI TANDA TANGAN ${ROLE_LABEL.toUpperCase()}\n\n`;
@@ -790,7 +1075,6 @@ export function initSignPage(config) {
       if (!confirm(confirmMsg)) return;
     }
 
-    // Set submitting state
     state.isSubmitting = true;
     state.submitInProgress = true;
     if (el.submitBtn) el.submitBtn.disabled = true;
@@ -799,7 +1083,6 @@ export function initSignPage(config) {
     }
 
     try {
-      // Generate signature data URL
       let signatureDataURL;
       try {
         signatureDataURL = state.sigPad.toDataURL('image/jpeg', 0.3);
@@ -813,11 +1096,9 @@ export function initSignPage(config) {
       let res;
 
       if (mode === 'bulk') {
-        // Kumpulkan data peserta eksplisit
-        const pesertaNames = targetPeserta.map(p => p.nama_lengkap).filter(Boolean);
+        const pesertaNames = targetPeserta.map(p => getNamaLengkap(p)).filter(Boolean);
         const pesertaIds = targetPeserta.map(p => p.id).filter(Boolean).map(String);
 
-        // Panggil bulkSignForRole dengan peserta eksplisit
         res = await retryAsync(() => bulkSignForRole(
           ROLE,
           nama,
@@ -829,7 +1110,6 @@ export function initSignPage(config) {
           pesertaIds
         ));
 
-        // Fallback jika bulk gagal karena "Daftar peserta kosong" atau error lain
         const isBulkFailed = !res || !res.success;
         if (isBulkFailed) {
           const errMsg = String((res && res.error) || '').toLowerCase();
@@ -840,33 +1120,30 @@ export function initSignPage(config) {
 
           if (shouldFallback) {
             console.warn('[SignPage] Bulk sign gagal, mencoba fallback per-peserta...');
-            const fallbackResults = [];
             let successCount = 0;
             let lastError = null;
 
             for (let i = 0; i < targetPeserta.length; i++) {
               if (state.destroyed) break;
               const p = targetPeserta[i];
+              const pName = getNamaLengkap(p);
               try {
                 const singleRes = await submitDigitalSignature(
                   ROLE,
                   nama,
                   signatureDataURL,
                   password,
-                  p.nama_lengkap,
+                  pName,
                   'Verifikasi sertifikat PKD',
                   p.id ? String(p.id) : ''
                 );
                 if (singleRes && singleRes.success) {
                   successCount++;
-                  fallbackResults.push({ peserta: p.nama_lengkap, success: true });
                 } else {
                   lastError = (singleRes && singleRes.error) || 'Gagal';
-                  fallbackResults.push({ peserta: p.nama_lengkap, success: false, error: lastError });
                 }
               } catch (err) {
                 lastError = err.message || 'Error';
-                fallbackResults.push({ peserta: p.nama_lengkap, success: false, error: lastError });
               }
             }
 
@@ -878,7 +1155,6 @@ export function initSignPage(config) {
           }
         }
       } else {
-        // Single mode
         const matchedPeserta = findPesertaByName(pesertaVal);
         if (!matchedPeserta) {
           throw new Error('Peserta tidak ditemukan dalam daftar eligible. Refresh halaman.');
@@ -889,50 +1165,48 @@ export function initSignPage(config) {
           nama,
           signatureDataURL,
           password,
-          pesertaVal,
+          getNamaLengkap(matchedPeserta),
           'Verifikasi sertifikat PKD',
           pesertaId
         ));
       }
 
-      // Handle response
       if (res && res.success) {
-        const processedCount = Number(res.count || (mode === 'bulk' ? targetPeserta.length : 1));
+        const processedCount = Number(
+          res.count || res.data?.count || (mode === 'bulk' ? targetPeserta.length : 1)
+        );
         const isFallback = Boolean(res._fallback);
 
+        let displayNama;
         if (mode === 'bulk') {
-          const nextInfo = IS_KETUA
-            ? 'Selanjutnya peserta siap ditandatangani oleh <strong>Sekretaris</strong> lalu <strong>Instruktur</strong>.'
-            : (ROLE === 'sekretaris'
-              ? 'Selanjutnya peserta siap ditandatangani oleh <strong>Instruktur</strong>.'
-              : 'Seluruh tanda tangan bertingkat peserta telah lengkap.');
-
-          const fallbackNote = isFallback
-            ? '<br><small class="text-warning"><i class="bi bi-exclamation-triangle me-1"></i>Diproses via fallback per-peserta.</small>'
-            : '';
-
-          showResult(
-            `✅ <strong>Berhasil!</strong> TTD <strong>${escapeHtml(ROLE_LABEL)}</strong> tersimpan untuk <strong>${processedCount} peserta</strong>.<br>` +
-            `<small>${nextInfo}</small>${fallbackNote}`,
-            'success'
-          );
-          showToast(`Berhasil TTD ${processedCount} peserta`, 'success');
+          displayNama = processedCount === 1
+            ? getNamaLengkap(targetPeserta[0]) || 'peserta'
+            : `${processedCount} peserta`;
         } else {
-          const nextStepMsg = ROLE === 'ketua_pc'
-            ? 'Lanjutkan ke <strong>Sekretaris</strong> lalu <strong>Instruktur</strong>.'
-            : (ROLE === 'sekretaris'
-              ? 'Lanjutkan ke <strong>Instruktur</strong>.'
-              : 'Sertifikat peserta siap diproses.');
-
-          showResult(
-            `✅ Tanda tangan <strong>${escapeHtml(ROLE_LABEL)}</strong> berhasil disimpan untuk "<strong>${escapeHtml(pesertaVal)}</strong>".<br>` +
-            `<small>${nextStepMsg}</small>`,
-            'success'
-          );
-          showToast(`Tanda tangan ${ROLE_LABEL} berhasil`, 'success');
+          displayNama = pesertaVal;
         }
 
-        // Reset form
+        const next = NEXT_ROLE_MAP[ROLE] || null;
+
+        // ✅ Tampilkan overlay BERHASIL besar — TIDAK redirect
+        state.successOverlayShown = true;
+        showSignSuccessState({
+          roleLabel: ROLE_LABEL,
+          pesertaNama: displayNama,
+          count: processedCount,
+          isBulk: mode === 'bulk',
+          isFallback,
+          nextRole: next ? next.label : null,
+          nextUrl: next ? next.url : null,
+        });
+
+        showToast(
+          mode === 'bulk'
+            ? `Berhasil TTD ${processedCount} peserta`
+            : `Tanda tangan ${ROLE_LABEL} berhasil`,
+          'success'
+        );
+
         clearSignatureCanvas();
         resetSignatureLock();
 
@@ -945,8 +1219,8 @@ export function initSignPage(config) {
         if (el.passwordInput) el.passwordInput.value = '';
         if (el.pesertaSelect) el.pesertaSelect.value = '';
 
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        await loadPeserta();
+        // Refresh data di background (non-blocking)
+        loadPeserta().catch(() => { /* silent */ });
       } else {
         throw new Error((res && res.error) || 'Gagal menyimpan tanda tangan.');
       }
@@ -984,7 +1258,7 @@ export function initSignPage(config) {
     } finally {
       state.isSubmitting = false;
       state.submitInProgress = false;
-      if (el.submitBtn) el.submitBtn.disabled = !state.passwordVerified;
+      if (el.submitBtn) el.submitBtn.disabled = !state.passwordVerified || state.successOverlayShown;
       if (el.submitText) el.submitText.textContent = originalText;
     }
   }
@@ -1021,7 +1295,6 @@ export function initSignPage(config) {
     on(el.passwordInput, 'input', handlePasswordInput);
     on(el.form, 'submit', handleSubmit);
 
-    // Optional: refresh button jika ada
     const refreshBtn = document.getElementById('refreshPesertaBtn');
     if (refreshBtn) {
       on(refreshBtn, 'click', async () => {
@@ -1093,6 +1366,6 @@ export function initSignPage(config) {
 }
 
 console.log(
-  '%c Sign Page Shared v29.0.0 — PRODUCTION READY ✅ ',
+  '%c Sign Page Shared v31.0.0 — Success Overlay (No Redirect) ✅ ',
   'background:#16a34a;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;'
 );
